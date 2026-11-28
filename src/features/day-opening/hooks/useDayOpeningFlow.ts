@@ -90,6 +90,10 @@ export type Session = {
   finished: boolean
 }
 
+/** 지금 계정의 저장 줄. 보내기 전에 계정을 다시 보아 로그아웃·다른 계정 로그인 뒤에는 쌓인 것을 보내지 않는다. */
+const startSaverFor = (date: string, version: number): DayOpeningSaver =>
+  startSaver({ account: currentAccountScope(), date, version, accountNow: currentAccountScope })
+
 const catalogOf = (today: DayOpeningToday, draft: Draft): PickCatalogEntry[] => {
   const entries: PickCatalogEntry[] = today.candidates.map((candidate) => ({
     taskId: candidate.taskId,
@@ -225,7 +229,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
     (today: DayOpeningToday) => {
       const next = sessionFrom(today)
       saverRef.current?.setOnEffect(null)
-      saverRef.current = startSaver(today.date, today.opening?.version ?? 0)
+      saverRef.current = startSaverFor(today.date, today.opening?.version ?? 0)
       setSaveFailed(false)
       setRejection(null)
       setFinish(
@@ -251,8 +255,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
   const reload = useCallback(async () => {
     setLoad({ status: 'loading' })
     try {
-      // 닫았다 다시 연 것이면 보내던 저장이 끝난 뒤의 기록을 읽는다.
-      await currentSaver()?.whenIdle()
+      // 닫았다 다시 연 것이면 보내던 저장이 끝난 뒤의 기록을 읽는다. 다른 계정이 남긴 줄은 기다리지 않는다.
+      await currentSaver(currentAccountScope())?.whenIdle()
       const today = await refreshToday(dayKey)
       begin(today)
       setLoad({ status: 'ready' })
@@ -291,6 +295,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
           setSelection(selectionFor(back))
           setBand(null)
         }
+        // 마무리에서 기다리던 중이었으면 그 결과는 버린다. 고친 뒤 다시 마무리에 오면 새로 마친다.
+        setFinish((previous) => (previous.status === 'done' ? previous : { status: 'idle' }))
         setRejection(failure.message)
       }
     }
@@ -341,10 +347,13 @@ export const useDayOpeningFlow = (dayKey: string) => {
     const active = sessionRef.current
     const saver = saverRef.current
     if (!active || !saver) return
+    const before = saver.state().failure
     setFinish({ status: 'finishing' })
     await saver.whenIdle()
     const saved = saver.state()
     if (saved.stopped) return
+    // 기다리는 동안 거절된 저장은 저장 줄이 그 단계로 돌려보냈다(마무리 상태는 그때 처음으로 돌린다).
+    if (saved.failure?.kind === 'rejected' && saved.failure !== before) return
     if (saved.status === 'failed' && saved.failure) {
       setFinish({ status: 'failed', message: saved.failure.message })
       return
@@ -376,7 +385,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
     try {
       const response = await reopenDayOpening({ date: active.today.date, expectedVersion: finish.version })
       saverRef.current?.setOnEffect(null)
-      saverRef.current = startSaver(active.today.date, response.version)
+      saverRef.current = startSaverFor(active.today.date, response.version)
       setFinish({ status: 'idle' })
       const ctx = { ...active.ctx, askConsent: false }
       enter({ ...active, finished: false, ctx, flow: reopenFlow(active.draft, ctx) })
@@ -413,7 +422,9 @@ export const useDayOpeningFlow = (dayKey: string) => {
     if (step.kind === 'finish') {
       if (finish.status === 'failed')
         return { label: LABELS.common.retry, enabled: true, run: () => {
-          saverRef.current?.retry()
+          // 응답을 못 받은 저장은 같은 것을 다시, 거절된 저장은 지금 초안을 새로 보낸다(누를 때만).
+          if (saverRef.current?.state().failure?.kind === 'rejected') persist(session, draft)
+          else saverRef.current?.retry()
           setFinish({ status: 'idle' })
         } }
       return { label: LABELS.finish.startFirst, enabled: finish.status === 'done', run: () => {} }

@@ -77,5 +77,15 @@ export const retried = <D>(state: SaveState<D>): Step<D> => {
   return send(state, draft)
 }
 
-/** 보내는 것도 쌓인 것도 없음(마무리 전에 기다린다). */
-export const idle = <D>(state: SaveState<D>): boolean => state.inFlight === null && state.queued === null
+/** 계정이 바뀌어 이 줄을 버린다: 쌓인 것은 보내지 않고 더는 받지 않는다. */
+export const abandoned = <D>(state: SaveState<D>): Step<D> => ({
+  state: { ...state, queued: null, stopped: true },
+  effect: null,
+})
+
+/**
+ * 기다릴 것이 없음(마무리와 다시 열기 전에 기다린다): 보내는 것이 없고, 쌓인 것도 없거나 실패한 뒤라
+ * 저절로 보내지 않는다(실패 뒤에 쌓인 것은 다시 시도나 다음 변경만 보낸다).
+ */
+export const idle = <D>(state: SaveState<D>): boolean =>
+  state.inFlight === null && (state.queued === null || state.status === 'failed' || state.stopped)

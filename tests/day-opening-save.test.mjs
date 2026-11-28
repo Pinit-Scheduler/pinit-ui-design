@@ -84,3 +84,24 @@ test('응답 없음은 다시 시도로 같은 version에 보낸다', () => {
   assert.deepEqual(queued.effects.at(-1), { type: 'send', draft: 2, expectedVersion: 3 })
   assert.equal(save.idle(run(save.initialSave(3), change(1), fail(lost)).state), true, '실패한 뒤에는 기다릴 것이 없다')
 })
+
+test('쌓인 것이 있는 채 실패하면 기다릴 것이 없다(다시 시도는 쌓인 것을 보낸다)', () => {
+  for (const failure of [
+    { kind: 'lost', message: '저장하지 못했어요.' },
+    { kind: 'rejected', message: '길어요', violations: [] },
+  ]) {
+    const { state } = run(save.initialSave(1), change(1), change(2), fail(failure))
+    assert.equal(state.queued, 2)
+    assert.equal(save.idle(state), true, failure.kind)
+  }
+  const lost = run(save.initialSave(1), change(1), change(2), fail({ kind: 'lost', message: '저장하지 못했어요.' }), retry())
+  assert.deepEqual(lost.effects.at(-1), { type: 'send', draft: 2, expectedVersion: 1 })
+  assert.equal(save.idle(lost.state), false)
+})
+
+test('버린 줄은 쌓인 것을 보내지 않는다', () => {
+  const { state, effects } = run(save.initialSave(0), change(1), change(2), (s) => save.abandoned(s), ok(1), change(3))
+  assert.deepEqual(effects.slice(2), [null, null, null])
+  assert.equal(state.queued, null)
+  assert.equal(save.idle(state), true)
+})
