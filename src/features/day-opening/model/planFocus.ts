@@ -2,18 +2,16 @@
 
 export type PlanFocus = { taskIds: number[]; minutes: number[] }
 
-/** 첫 순서 먼저, 그다음 목록 차례. 미룬 항목과 분이 없는 항목은 뺀다. 남는 것이 없으면 null. */
+/**
+ * 목록 차례로, 미룬 항목과 분이 없는 항목은 뺀다. 남는 것이 없으면 null.
+ * 배치 차례는 하루 계획이 정한다(서버는 이 차례를 보지 않는다). 그래서 첫 순서를 앞에 두지 않는다.
+ */
 export const focusFromDraft = (
   items: readonly { taskId: number; plannedMinutes: number | null; deferred: boolean }[],
-  firstTaskId: number | null,
 ): PlanFocus | null => {
   const usable = items.filter((item) => !item.deferred && item.plannedMinutes !== null)
-  const ordered = [
-    ...usable.filter((item) => item.taskId === firstTaskId),
-    ...usable.filter((item) => item.taskId !== firstTaskId),
-  ]
-  if (ordered.length === 0) return null
-  return { taskIds: ordered.map((item) => item.taskId), minutes: ordered.map((item) => item.plannedMinutes as number) }
+  if (usable.length === 0) return null
+  return { taskIds: usable.map((item) => item.taskId), minutes: usable.map((item) => item.plannedMinutes as number) }
 }
 
 /** 'taskIds=4,1&minutes=90,60'(쉼표는 그대로) */

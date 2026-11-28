@@ -31,20 +31,71 @@ test('고른 할 일만 그 분으로', async () => {
   const byTask = Object.fromEntries(body.blocks.map((b) => [b.taskId, minutesOf(b.duration)]))
   assert.equal(byTask[4], 45, '작업 4의 예상 90분과 상관없이')
   assert.equal(body.blocks.every((b) => [1, 4].includes(b.taskId)), true)
-  assert.equal(body.objective.dailyObjectiveWork, 'PT1H15M', '하루 목표는 고른 분의 합')
+  assert.equal(
+    minutesOf(body.objective.dailyObjectiveWork),
+    minutesOf(body.objective.existingTaskWork) + 75,
+    '하루 목표는 그날 기존 작업 일정 시간 + 고른 분의 합',
+  )
+  assert.ok(minutesOf(body.objective.existingTaskWork) > 0, 'fixture: 내일에 작업 일정이 있다')
+  assert.ok(minutesOf(body.objective.used) <= minutesOf(body.objective.dailyObjectiveWork), '고른 일만으로는 목표를 넘지 않는다')
   const far = await api(`/v2/plans?date=${TOMORROW}&zoneId=Asia/Seoul&horizonDays=0&taskIds=6&minutes=30`)
   assert.deepEqual(far.body.blocks.map((b) => [b.taskId, minutesOf(b.duration)]), [[6, 30]], '마감 범위 밖이어도 고른 일은 블록이 된다')
 })
 
-test('개수가 다르면 400', async () => {
+const FOCUS_SELECTION = '고른 할 일은 1~8개이고, 할 일마다 시간을 하나씩 정해 주세요. 같은 할 일은 한 번만 고를 수 있어요.'
+const PLANNED_MINUTES = '시간은 5~720분 사이에서 5분 단위로 정해 주세요.'
+
+test('고른 할 일의 400은 서버 문구', async () => {
   const { api } = setup()
-  for (const query of ['&taskIds=4,1&minutes=45', '&taskIds=4&minutes=7', '&taskIds=4', '&minutes=30', '&taskIds=4&minutes=725', '&taskIds=a&minutes=30']) {
+  const nine = Array.from({ length: 9 }, (_, i) => i + 1)
+  for (const [query, message] of [
+    ['&taskIds=4,1&minutes=45', FOCUS_SELECTION],
+    ['&taskIds=4', FOCUS_SELECTION],
+    ['&minutes=30', FOCUS_SELECTION],
+    ['&taskIds=4,4&minutes=30,30', FOCUS_SELECTION],
+    [`&taskIds=${nine.join(',')}&minutes=${nine.map(() => 30).join(',')}`, FOCUS_SELECTION],
+    ['&taskIds=4&minutes=7', PLANNED_MINUTES],
+    ['&taskIds=4&minutes=725', PLANNED_MINUTES],
+    ['&taskIds=4&minutes=0', PLANNED_MINUTES],
+    ['&taskIds=a&minutes=30', '입력한 내용을 다시 확인해 주세요.'],
+  ]) {
     const response = await api(plans(query))
     assert.equal(response.status, 400, query)
-    assert.equal(response.body.message, '고른 할 일과 시간을 다시 확인해 주세요.')
+    assert.equal(response.body.message, message, query)
   }
-  const nine = Array.from({ length: 9 }, (_, i) => i + 1)
-  assert.equal((await api(plans(`&taskIds=${nine.join(',')}&minutes=${nine.map(() => 30).join(',')}`))).status, 400)
+  const past = await api(`/v2/plans?date=2000-01-01&zoneId=Asia/Seoul&taskIds=4&minutes=7`)
+  assert.equal(past.body.message, PLANNED_MINUTES, '고른 할 일 검사가 날짜 검사보다 먼저다')
+})
+
+test('고른 차례와 상관없이 플래너 차례로, 남의 할 일·완료한 할 일은 빠진다', async () => {
+  const { api, load } = setup()
+  const forward = (await api(plans('&taskIds=6,4,5&minutes=30,30,30'))).body
+  const backward = (await api(plans('&taskIds=5,4,6&minutes=30,30,30'))).body
+  assert.equal(forward.blocks.length, 3)
+  assert.deepEqual(backward.blocks, forward.blocks, 'taskIds 차례는 배치를 바꾸지 않는다')
+  assert.equal(forward.blocks.toSorted((a, b) => a.start.dateTime.localeCompare(b.start.dateTime))[0].taskId, 5, '마감이 계획일인 필수 등급이 먼저')
+  assert.deepEqual((await api(plans('&taskIds=1&minutes=30'))).body.blocks, [], '내 일정이 이미 있는 할 일은 후보가 아니다')
+  const state = load('src/mocks/workspaceState.ts')
+  const db = load('src/mocks/db.ts')
+  const placement = state.placementOf('task', 4)
+  state.setPlacement('task', 4, { ...placement, spaceId: 2, assigneeId: 3 })
+  db.mockTasks.find((t) => t.id === 6).completed = true
+  const mine = (await api(plans('&taskIds=6,4,5&minutes=30,30,30'))).body
+  assert.deepEqual(mine.blocks.map((b) => b.taskId), [5], '남에게 배정된 할 일과 완료한 할 일은 후보가 아니다')
+  assert.deepEqual(mine.unplaced, [])
+})
+
+test('승인 블록의 plannedMinutes가 틀리면 400', async () => {
+  const { api } = setup()
+  for (const plannedMinutes of [4, 7, 725, 0]) {
+    const response = await api('/v2/plans/apply', 'POST', {
+      date: TOMORROW,
+      zoneId: 'Asia/Seoul',
+      blocks: [{ taskId: 6, startTime: `${TOMORROW}T10:00:00`, plannedMinutes }],
+    })
+    assert.equal(response.status, 400, String(plannedMinutes))
+    assert.equal(response.body.message, PLANNED_MINUTES)
+  }
 })
 
 test('plannedMinutes로 적용하면 그 길이의 일정', async () => {

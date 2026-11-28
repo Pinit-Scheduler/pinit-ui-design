@@ -452,7 +452,8 @@ const scenePlan = async (browser, viewport) => {
     const params = new URL(page.url()).searchParams
     const ids = params.get('taskIds').split(',').map(Number)
     const minutes = params.get('minutes').split(',').map(Number)
-    assert.equal(ids[0], 5, '첫 순서가 먼저')
+    // 배치 차례는 하루 계획이 정한다(서버는 taskIds 차례를 보지 않는다). 첫 순서를 앞에 두지 않는다.
+    assert.deepEqual([...ids].sort((a, b) => a - b), [4, 5, 6], '고른 세 일')
     await page.getByText(`하루 열기에서 고른 ${ids.length}개만 오늘 몫 시간으로 보여 줘요.`).waitFor()
     await page.waitForFunction(() => window.__qaRequests.some((r) => r.path === '/v2/plans' && r.url?.includes('taskIds=') && r.done))
     const plan = await page.evaluate(() => JSON.parse(window.__qaRequests.filter((r) => r.path === '/v2/plans' && r.url?.includes('taskIds=')).at(-1).response))

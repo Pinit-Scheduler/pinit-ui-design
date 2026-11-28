@@ -112,18 +112,17 @@ test('닫기는 오늘에서 연 것만 뒤로', () => {
   assert.deepEqual(plain(today.closeAction({ from: 'today' }, undefined)), { back: false, to: '/app/today' })
 })
 
-test('하루 계획으로는 첫 순서부터, 미룬 것과 분 없는 것은 빼고', () => {
+test('하루 계획으로는 목록 차례로(배치 차례는 플래너가 정한다), 미룬 것과 분 없는 것은 빼고', () => {
   const items = [
     { taskId: 1, plannedMinutes: 60, deferred: false },
     { taskId: 4, plannedMinutes: 90, deferred: false },
     { taskId: 5, plannedMinutes: null, deferred: false },
     { taskId: 6, plannedMinutes: 30, deferred: true },
   ]
-  const value = focus.focusFromDraft(items, 4)
-  assert.deepEqual(plain(value), { taskIds: [4, 1], minutes: [90, 60] })
-  assert.equal(focus.focusSearch(value), 'taskIds=4,1&minutes=90,60')
-  assert.deepEqual(plain(focus.focusFromDraft(items, null)), { taskIds: [1, 4], minutes: [60, 90] })
-  assert.equal(focus.focusFromDraft([items[2], items[3]], null), null)
+  const value = focus.focusFromDraft(items)
+  assert.deepEqual(plain(value), { taskIds: [1, 4], minutes: [60, 90] })
+  assert.equal(focus.focusSearch(value), 'taskIds=1,4&minutes=60,90')
+  assert.equal(focus.focusFromDraft([items[2], items[3]]), null)
 })
 
 test('주소의 고른 일을 읽는다', () => {

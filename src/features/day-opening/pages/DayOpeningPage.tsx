@@ -305,7 +305,7 @@ const DayOpeningPage = () => {
   }
 
   const atFinish = step?.kind === 'finish'
-  const planFocus = focusFromDraft(session.draft.items, session.draft.firstTaskId)
+  const planFocus = focusFromDraft(session.draft.items)
   const finishBand =
     atFinish && finish.status === 'failed' ? { tone: 'miss' as const, title: LABELS.common.saveFailed, body: finish.message } : null
   const footerCta =
