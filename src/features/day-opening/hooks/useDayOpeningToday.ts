@@ -3,6 +3,7 @@ import useRevalidatingQuery from '@shared/hooks/useRevalidatingQuery'
 import { getTodayWithOffset, toDateKey } from '@shared/utils/datetime'
 import { fetchDayOpeningToday, type DayOpeningToday } from '../api/dayOpeningApi'
 import { todayQueryKey } from '../api/dayOpeningQuery'
+import { LABELS } from '../model/labels'
 
 /** 오늘(회원 시간대)의 질의 열쇠. 날짜나 시간대가 바뀌면 다른 열쇠다. */
 export const useDayKey = (): string => {
@@ -15,7 +16,7 @@ export const useDayOpeningToday = () => {
   const dayKey = useDayKey()
   const query = useRevalidatingQuery<DayOpeningToday>(todayQueryKey(dayKey), fetchDayOpeningToday, {
     invalidateOn: ['task', 'schedule'],
-    errorMessage: '하루 열기를 불러오지 못했어요.',
+    errorMessage: LABELS.todayCard.failed,
   })
   return { ...query, dayKey }
 }

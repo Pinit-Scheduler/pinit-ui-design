@@ -843,6 +843,310 @@ const sceneReview = async (browser, viewport) => {
   await other.close()
 }
 
+/** 시작~고르기 카드까지. */
+const toPick = async (page) => {
+  await openFlow(page)
+  await pressCta(page, '시작하기')
+  await heading(page).waitFor()
+  if ((await heading(page).textContent()) === '어제 고른 일은 어떻게 됐나요?') await button(page, '건너뛰기').click()
+  await page.waitForFunction(() => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent !== '어제 고른 일은 어떻게 됐나요?')
+  if ((await card(page).locator('.day-opening__kicker').textContent()) === '몸풀기 문제') {
+    await card(page).locator('.day-opening__opt').first().click()
+    await pressCta(page, '확인')
+    await pressCta(page, '계속')
+  }
+  await expectHeading(page, '오늘은 어떤 일을 할까요?')
+}
+
+/** 고르기(미리 고른 셋) → 동의 → 첫 할 일의 왜 카드. */
+const toWhy = async (page, { consent = 'accept' } = {}) => {
+  await toPick(page)
+  await cta(page).click()
+  await heading(page).waitFor()
+  if ((await heading(page).textContent()) === '선택지를 AI가 제안해도 될까요?') {
+    if (consent === 'accept') await pressCta(page, '동의하고 계속')
+    else {
+      await button(page, 'AI 없이 할게요').click()
+      await band(page).getByText('직접 쓰거나 지난 답에서 골라요').waitFor()
+      await pressCta(page, '계속')
+    }
+  }
+  await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+}
+
+const toasts = (page, text) => page.locator('.toast, [role="status"], [role="alert"]').filter({ hasText: text })
+
+const sceneAiHistory = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await toWhy(page, { consent: 'decline' })
+  await step(page, viewport, 'ai-history', async () => {
+    await page.getByText('지난 하루 열기에서 쓴 답이에요.').waitFor()
+    assert.ok((await card(page).locator('button.day-opening__opt').count()) > 0, '지난 답 선택지')
+  })
+  await page.close()
+  const page2 = await newPage(browser, viewport)
+  await login(page2)
+  await toPick(page2)
+  // 지난 기록이 없는 할 일만 고른다.
+  const pressed = card(page2).locator('.day-opening__opt[aria-pressed="true"]')
+  while ((await pressed.count()) > 0) await pressed.first().click()
+  await card(page2).locator('.day-opening__opt', { hasText: '릴리즈 노트 초안 쓰기' }).click()
+  await cta(page2).click()
+  await button(page2, 'AI 없이 할게요').click()
+  await pressCta(page2, '계속')
+  await step(page2, viewport, 'ai-none', async () => {
+    await expectHeading(page2, '이 일을 하면 뭐가 좋아지나요?')
+    await page2.getByText('이번에는 제안이 없어요. 직접 써 주세요.').waitFor()
+    assert.equal(await card(page2).locator('button.day-opening__opt').count(), 0, '직접 쓰기만')
+    await button(page2, '그만하기').click()
+    await page2.waitForURL(/\/app\/today$/)
+    await mock(page2, () => window.__pinitMock.dayOpening.resetToday())
+    await goTab(page2, '일정')
+    await goTab(page2, '오늘')
+    await page2.waitForURL(/\/app\/today$/)
+    await toPick(page2)
+    await cta(page2).click()
+    await expectHeading(page2, '이 일을 하면 뭐가 좋아지나요?')
+  })
+  await page2.close()
+}
+
+const sceneAiSlow = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  expected = [/Network Error.*suggestions.*AbortError|Network Error/]
+  await login(page, { beforeSubmit: () => mock(page, () => window.__pinitMock.dayOpening.setSuggestionDelay(9000)) })
+  await toWhy(page)
+  await step(page, viewport, 'ai-slow', async () => {
+    await page.locator('.day-opening__skeletons').waitFor()
+    const input = card(page).locator('input.day-opening__free')
+    await input.fill('직접 쓴 이유')
+    assert.equal(await cta(page).isEnabled(), true, '기다리는 동안에도 직접 쓴 글로 확인할 수 있다')
+    await pressCta(page, '확인')
+    await band(page).getByText('직접 쓴 이유').waitFor()
+    await page.getByText('이번에는 제안이 없어요. 직접 써 주세요.').waitFor({ timeout: 9000 })
+    await page.waitForTimeout(1500)
+    assert.equal(await card(page).locator('button.day-opening__opt').count(), 0, '늦게 온 제안이 생기지 않는다')
+    assert.equal(await input.inputValue(), '직접 쓴 이유', '고른 답 그대로')
+    await mock(page, () => window.__pinitMock.dayOpening.setSuggestionDelay(900))
+  })
+  await page.close()
+}
+
+const toBudget = async (page) => {
+  await toWhy(page)
+  const title = await answerRemaining(page)
+  assert.equal(title, '오늘 남은 시간보다 많아요')
+}
+
+const sceneBudget = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page, { beforeSubmit: () => mock(page, () => window.__pinitMock.dayOpening.setRemainingMinutes(90)) })
+  await toBudget(page)
+  let deferred = ''
+  await step(page, viewport, 'budget-defer', async () => {
+    const option = card(page).locator('button.day-opening__opt', { hasText: '내일로 미루기' })
+    deferred = (await option.textContent()).replace(' 내일로 미루기', '').trim()
+    await option.click()
+    await pressCta(page, '확인')
+    await band(page).getByText('내일로 옮겼어요').waitFor()
+    await pressCta(page, '계속')
+    await expectHeading(page, '오늘 남은 시간보다 많아요')
+  })
+  await step(page, viewport, 'budget-keep', async () => {
+    await choose(page, '그대로 해 보기')
+    await pressCta(page, '확인')
+    await band(page).getByText('오늘 남은 일정 다시 짜기', { exact: false }).waitFor()
+    await pressCta(page, '계속')
+    await expectHeading(page, '가장 먼저 손댈 일은 무엇인가요?')
+    assert.equal(await card(page).locator('button.day-opening__opt', { hasText: deferred }).count(), 0, '미룬 일은 첫 순서에 없다')
+    await card(page).locator('button.day-opening__opt').first().click()
+    await pressCta(page, '확인')
+    await expectHeading(page, '오늘은 이거 해 봐요!')
+    await page.locator('.day-opening__deferred').getByText(deferred).waitFor()
+  })
+  await page.close()
+}
+
+const sceneShrinkTwice = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page, { beforeSubmit: () => mock(page, () => window.__pinitMock.dayOpening.setRemainingMinutes(130)) })
+  await toBudget(page)
+  await step(page, viewport, 'shrink-twice', async () => {
+    const seen = [await progressValue(page)]
+    const shrinkOnce = async (minutesLabel) => {
+      await choose(page, '완료 조건을 줄여서 다시 정하기')
+      await pressCta(page, '확인')
+      await pressCta(page, '계속')
+      seen.push(await progressValue(page))
+      await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
+      const target = await card(page).locator('.day-opening__taskline b').textContent()
+      await card(page).locator('button.day-opening__opt').first().click()
+      await pressCta(page, '확인')
+      await pressCta(page, '계속')
+      seen.push(await progressValue(page))
+      await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
+      if (minutesLabel) await choose(page, minutesLabel)
+      await pressCta(page, '확인')
+      const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
+      if (await keep.count()) await keep.click()
+      await pressCta(page, '계속')
+      seen.push(await progressValue(page))
+      return target
+    }
+    const first = await shrinkOnce(null)
+    await expectHeading(page, '오늘 남은 시간보다 많아요')
+    const second = await shrinkOnce('30분')
+    assert.equal(first, second, '같은 일의 어디까지가 두 번')
+    await expectHeading(page, '오늘 시간 안에 들어와요')
+    for (let i = 1; i < seen.length; i += 1) assert.ok(seen[i] >= seen[i - 1], `막대가 뒤로 갔다: ${seen}`)
+  })
+  await page.close()
+}
+
+const sceneConflict = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  expected = [/status: 409/]
+  await login(page)
+  await toWhy(page)
+  await step(page, viewport, 'conflict', async () => {
+    await mock(page, () => window.__pinitMock.dayOpening.remoteSave())
+    await card(page).locator('button.day-opening__opt').first().click()
+    await pressCta(page, '확인')
+    await pressCta(page, '계속')
+    const text = '다른 화면에서 오늘의 하루 열기가 먼저 바뀌었어요. 최신 내용을 불러온 뒤 다시 골라 주세요.'
+    await page.getByText(text).first().waitFor()
+    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await page.waitForTimeout(500)
+    assert.equal(await page.getByText(text).count(), 1, '한 번만 알린다')
+  })
+  await page.close()
+}
+
+const sceneMidnight = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  expected = [/status: 409/]
+  await login(page)
+  await recordRequests(page)
+  await toWhy(page)
+  const nextDay = await page.evaluate(() => {
+    const seoul = new Date(Date.now() + 9 * 3600000)
+    const ms = Date.UTC(seoul.getUTCFullYear(), seoul.getUTCMonth(), seoul.getUTCDate() + 1, 0, 5) - 9 * 3600000
+    window.__pinitMock.dayOpening.setNow(ms)
+    return new Date(ms + 9 * 3600000).toISOString().slice(0, 10)
+  })
+  await step(page, viewport, 'midnight', async () => {
+    await card(page).locator('button.day-opening__opt').first().click()
+    await pressCta(page, '확인')
+    await pressCta(page, '계속')
+    await page.getByText('날짜가 바뀌었어요. 오늘의 하루 열기를 새로 시작해 주세요.').first().waitFor()
+    await expectHeading(page, '오늘 하루를 열어 볼까요?')
+    const [, m, d] = nextDay.split('-').map(Number)
+    await card(page).getByText(`${m}월 ${d}일`, { exact: false }).waitFor()
+    const before = (await sent(page, 'PUT', '/v2/day-openings/today')).length
+    await pressCta(page, '시작하기')
+    await heading(page).waitFor()
+    if ((await heading(page).textContent()) === '어제 고른 일은 어떻게 됐나요?') await button(page, '건너뛰기').click()
+    await page.waitForFunction(() => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent !== '어제 고른 일은 어떻게 됐나요?')
+    if ((await card(page).locator('.day-opening__kicker').textContent()) === '몸풀기 문제') {
+      await card(page).locator('.day-opening__opt').first().click()
+      await pressCta(page, '확인')
+      await pressCta(page, '계속')
+    }
+    await cta(page).click()
+    await page.waitForFunction((n) => window.__qaRequests.filter((r) => r.method === 'PUT' && r.path === '/v2/day-openings/today').length > n, before)
+    const put = (await sent(page, 'PUT', '/v2/day-openings/today')).at(-1)
+    const body = JSON.parse(put.body)
+    assert.equal(body.date, nextDay, '새 날짜로 보낸다')
+    assert.ok(body.items.every((item) => item.impact === null && item.doneCondition === null), '옛 답이 실리지 않는다')
+    await mock(page, () => window.__pinitMock.dayOpening.setNow(null))
+  })
+  await page.close()
+}
+
+const sceneSaveLost = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  expected = [/status: 500/]
+  await login(page)
+  await toWhy(page)
+  await step(page, viewport, 'save-lost', async () => {
+    await mock(page, () => window.__pinitMock.dayOpening.failNextSave('server'))
+    await card(page).locator('button.day-opening__opt').first().click()
+    await pressCta(page, '확인')
+    await pressCta(page, '계속')
+    await page.locator('.day-opening__save-failed').getByText('저장하지 못했어요').waitFor()
+    await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
+    await page.locator('.day-opening__save-failed').getByRole('button', { name: '다시 시도' }).click()
+    await page.locator('.day-opening__save-failed').waitFor({ state: 'detached' })
+  })
+  await page.close()
+}
+
+const sceneRejected = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  expected = [/status: 400/]
+  await login(page)
+  await toWhy(page)
+  await step(page, viewport, 'rejected', async () => {
+    await card(page).locator('input.day-opening__free').fill('가'.repeat(201))
+    await pressCta(page, '확인')
+    await pressCta(page, '계속')
+    await page.locator('.day-opening__foot-error').getByText('글은 200자까지 적을 수 있어요. 글을 줄여 주세요.').waitFor()
+    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+  })
+  await page.close()
+}
+
+const sceneImeGuardA11y = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await toWhy(page)
+  await step(page, viewport, 'ime-guard', async () => {
+    const input = card(page).locator('input.day-opening__free')
+    await input.fill('조합 중')
+    await input.evaluate((node) =>
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })),
+    )
+    await page.waitForTimeout(300)
+    assert.equal((await band(page).textContent()).trim(), '', '띠가 생기지 않는다')
+  }, { dark: false })
+  await step(page, viewport, 'a11y', async () => {
+    const bar = page.locator('[role="progressbar"]')
+    assert.equal(await bar.getAttribute('aria-valuemin'), '0')
+    assert.equal(await bar.getAttribute('aria-valuemax'), '100')
+    assert.ok(Number(await bar.getAttribute('aria-valuenow')) > 0)
+    assert.equal(await page.locator('.day-opening__band[role="status"]').count(), 1)
+    const option = card(page).locator('button.day-opening__opt').first()
+    await option.waitFor()
+    assert.equal(await option.getAttribute('aria-pressed'), 'false')
+    await option.click()
+    assert.equal(await option.getAttribute('aria-pressed'), 'true')
+    await pressCta(page, '확인')
+    await pressCta(page, '계속')
+    await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
+    await page.waitForFunction(() => document.activeElement?.tagName === 'H1' && document.activeElement.closest('.day-opening__card')?.dataset.phase === 'in')
+  }, { dark: false })
+  await page.close()
+}
+
+const sceneEmpty = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  expected = [/API Error.*status: 404.*\/v2\/workspace\/schedules\/1\b/, /^Failed to load active schedule/]
+  await login(page, { username: 'pinit', password: 'pinit' })
+  await step(page, viewport, 'empty', async () => {
+    await page.waitForURL(/\/app\/today$/)
+    await todayCard(page).getByRole('heading', { name: '하루 열기' }).waitFor()
+    await page.waitForTimeout(1500)
+    assert.ok(page.url().endsWith('/app/today'), '후보가 없으면 저절로 열지 않는다')
+    await todayCard(page).getByRole('button', { name: '하루 열기', exact: true }).click()
+    await pressCta(page, '시작하기')
+    await expectHeading(page, '오늘은 어떤 일을 할까요?')
+    await page.getByText('오늘 고를 할 일이 없어요. 다른 할 일을 찾아 더해 보세요.').waitFor()
+    await button(card(page), '다른 할 일 찾기').waitFor()
+  })
+  await page.close()
+}
+
 const sceneKeyboard = async (browser, viewport) => {
   const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
   watch(page, viewport)
@@ -888,6 +1192,16 @@ const scenes = {
   'card-fails': sceneCardFails,
   settings: sceneSettings,
   review: sceneReview,
+  'ai-history': sceneAiHistory,
+  'ai-slow': sceneAiSlow,
+  budget: sceneBudget,
+  'shrink-twice': sceneShrinkTwice,
+  conflict: sceneConflict,
+  midnight: sceneMidnight,
+  'save-lost': sceneSaveLost,
+  rejected: sceneRejected,
+  'ime-a11y': sceneImeGuardA11y,
+  empty: sceneEmpty,
   keyboard: sceneKeyboard,
 }
 

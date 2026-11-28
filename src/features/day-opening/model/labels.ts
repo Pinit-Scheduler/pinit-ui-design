@@ -103,11 +103,13 @@ export const LABELS = {
     startFirst: '첫 일 시작하기',
     toPlan: '하루 계획에 배치하기',
     reopen: '다시 정하기',
+    startFirstFailed: '첫 일을 시작하지 못했어요.',
   },
   common: {
     confirm: '확인',
     next: '계속',
     saveFailed: '저장하지 못했어요',
+    saveFailedMessage: '하루 열기를 저장하지 못했어요.',
     retry: '다시 시도',
   },
   todayCard: {

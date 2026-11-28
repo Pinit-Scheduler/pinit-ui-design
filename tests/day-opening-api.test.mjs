@@ -4,6 +4,9 @@ import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
 import { apiError, requireFrom } from './support/errors.mjs'
+import { loadModules } from './support/mocks.mjs'
+
+const labels = loadModules()('src/features/day-opening/model/labels.ts')
 
 const load = (relativePath, dependencies = {}) => {
   const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
@@ -21,6 +24,7 @@ const setup = () => {
   const requests = []
   const api = load('../src/features/day-opening/api/dayOpeningApi.ts', {
     '@shared/api/config': { buildApiUrl: (path, version) => `https://api.test/${version}${path}` },
+    '../model/labels': labels,
     '@shared/api/httpClient': {
       httpClient: async (url, options = {}) => {
         requests.push({ url, options })

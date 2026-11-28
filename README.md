@@ -89,3 +89,42 @@ Playwright(Chromium)로 실제 앱을 PC 1280×860과 폰 390×800에서 걷습�
 - 실제 폰의 가지 길게 누르기. iOS의 길게 누르기 말풍선·돋보기와 안드로이드가 길게 누를 때 보내는 `contextmenu`가 메뉴와 겹치지 않는지는 실제 기기에서 보지 않았습니다.
 - 페이지를 떠났다가 저장 응답이 오기 전에 돌아오는 경합. 저장기 테스트(`tests/mind-map-saver.test.mjs`)로만 확인했습니다.
 - MCP 동의 화면의 마인드맵 문구. mock에 OAuth 동의 경로가 없어 화면으로는 보지 못했고 단위 테스트로만 확인했습니다.
+
+## 하루 열기 화면 확인
+
+```sh
+node qa/day-opening/local.mjs
+```
+
+마인드맵 확인과 같은 틀입니다. 개발 서버(mock 켜짐)를 5199번에 스스로 띄우고 PC 1280×860과 폰 390×800에서 장면마다 새 탭으로 `demo` / `demo1234`(빈 날 장면은 `pinit` / `pinit`)로 로그인한 뒤 메뉴와 단추로만 옮겨 다닙니다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고, 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍습니다(`deviceScaleFactor: 1`, 커밋하지 않습니다). mock은 화면 안의 `fetch`를 바꿔 답하므로, 스크립트는 그 `fetch`를 한 겹 감싸 보낸 요청과 응답을 셉니다.
+
+- `QA_ORIGIN=http://127.0.0.1:4173`: 서버를 띄우지 않고 `npm start`로 띄운 앱을 씁니다.
+- `QA_VIEWPORT=desktop|mobile`, `QA_SCENE=<장면 이름>`(예: `flow`, `midnight`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
+
+개발자 도구의 `__pinitMock.dayOpening`으로 서버의 경우를 흉내 냅니다.
+
+- `setNow(ms | null)`: 이 mock과 남은 시간 계산의 지금(예: 다음 날 00:05로 옮겨 날짜 바뀜을 봅니다). `null`이면 실제 시각.
+- `setSuggestionSource('AI' | 'HISTORY' | 'NONE' | null)`: R3의 출처를 정합니다. `null`이면 규칙대로(동의·한도·지난 답).
+- `setSuggestionDelay(ms)`: R3를 늦게 답합니다(기본 900). 9000이면 화면이 8초에 끊고 제안 없음으로 봅니다.
+- `setAvailable(on)`: AI 스위치(기본 켜짐).
+- `setConsented(on)`: 회원 1의 AI 동의(기본 없음).
+- `setRemainingMinutes(n | null)`: R1의 남은 시간. `null`이면 시간창·생활 시간·일정으로 계산합니다.
+- `failNextSave('lost' | 'server' | null)`: 다음 저장(R2) 한 번을 실패시킵니다. `server`는 반영하지 않고 500, `lost`는 반영한 뒤 503입니다.
+- `remoteSave()`: 다른 화면이 저장한 것처럼 오늘 기록의 version을 올립니다(다음 저장이 409 충돌).
+- `resetToday()`: 오늘 기록을 지웁니다(다음 날을 흉내 낼 때).
+
+mock 회원 1(demo)에게는 어제부터 12일 전까지 날마다 마친 기록이 있습니다(연속 12, 어제의 `UI 리서치 정리`는 결과 없음). 규칙 위반 문구는 D1의 `DayOpeningErrorMessages`(pinit-monolith)와 같습니다.
+
+### D1·D5가 확정할 가정
+
+- **R6 응답 모양**: `{from, to, openings: DayOpeningView[]}`. 화면은 R6를 쓰지 않고 mock과 API 함수만 둡니다.
+- **주간 리뷰의 `commitments` 뜻**: `openedDays`는 마친 날 수, `items`와 결과 넷은 마친 날의 미루지 않은 항목, `deferred`는 미룬 항목, `plannedMinutes`·`actualMinutes`는 실제 시간을 아는 항목끼리의 합, `actualUnknown`은 나머지, `misses[]`는 `PARTLY`·`NOT_MET` 항목입니다.
+- **하루 계획의 고른 일**(`taskIds`·`minutes`): 주면 고른 할 일만 후보로 두고(미완료·일정 없음 조건은 그대로) 마감 범위와 하루 목표 거름을 건너뛰며, 하루 목표는 고른 분의 합, 블록 길이는 그 분입니다. 고른 스페이스·프로젝트를 싣지 않습니다(고른 일은 여러 스페이스에 걸칠 수 있습니다). 모양이 틀리면 400 `고른 할 일과 시간을 다시 확인해 주세요.`(임시 문구).
+
+### 확인하지 않았다
+
+- 실제 한글 입력기. 조합 중의 Enter는 `isComposing`인 키 이벤트를 보내 확인했을 뿐입니다.
+- 실제 폰의 손가락 누름(두꺼운 단추의 눌림, 시트 끌기). Chromium의 마우스 클릭으로만 걸었습니다.
+- 핀잇 앱 안의 오늘 화면. 앱이 오늘 화면을 직접 그리므로 웹의 카드와 자동 열기는 앱 안에서 그려지지 않습니다.
+- 첫 일 시작하기에서 시작 전(`NOT_STARTED`·`SUSPENDED`) 일정을 시작하는 길. mock에는 늘 진행 중인 일정이 있어 서버가 두 번째 시작을 거절하므로(토스트로 서버 문구), 진행 중 일정과 일정 없는 할 일의 두 길만 걸었습니다.
+- Firefox와 Safari. Chromium에서만 걸었습니다.

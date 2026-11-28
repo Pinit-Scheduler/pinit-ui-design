@@ -2,6 +2,7 @@ import { buildApiUrl } from '@shared/api/config'
 import { getRequestFailureMessage, readFailureMessage } from '@shared/api/errorMessage'
 import { httpClient } from '@shared/api/httpClient'
 import type { Draft } from '../model/flow'
+import { LABELS } from '../model/labels'
 
 /** 하루 열기 API(ADR-0038 §4·§6, D1·D2 계획의 이름 그대로). */
 
@@ -127,7 +128,7 @@ export type SaveFailure =
   | { kind: 'lost'; message: string }
 
 const url = (path: string) => buildApiUrl(`/day-openings${path}`, 'v2')
-const SAVE_FAILED = '하루 열기를 저장하지 못했어요.'
+const SAVE_FAILED = LABELS.common.saveFailedMessage
 
 export const fetchDayOpeningToday = (signal?: AbortSignal) => httpClient<DayOpeningToday>(url('/today'), { signal })
 

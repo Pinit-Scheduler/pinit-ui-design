@@ -110,7 +110,7 @@ const DayOpeningPage = () => {
       const background = { pathname: TODAY_PATH, search: '', hash: '', state: null, key: 'day-opening' }
       navigate(`/app/tasks/${taskId}`, { replace: true, state: { backgroundLocation: background, returnTo: TODAY_PATH } })
     } catch (error) {
-      addToast(getRequestFailureMessage(error, '첫 일을 시작하지 못했어요.'), 'error')
+      addToast(getRequestFailureMessage(error, LABELS.finish.startFirstFailed), 'error')
     }
   }
 
