@@ -146,6 +146,62 @@ export const routineOccurrences = (date: string, zoneId: string) => {
   return result.sort((a, b) => a.start - b.start)
 }
 
+/**
+ * 계획일의 시간창과 이미 찬 자리. 하루 열기의 남은 시간(`dayOpening.ts`)도 쓴다.
+ * ADR-0016: 수면 생활 시간이 있으면 계획일 하루 전체에서 생활 시간을 뺀 시간, 없으면 기상~취침.
+ * 오늘이면 지금(`nowMs`)부터, 5분 올림.
+ */
+export const planningWindow = (
+  date: string,
+  zoneId: string,
+  actor: number,
+  nowMs: number,
+) => {
+  const today = dayjs(nowMs).tz(zoneId).format('YYYY-MM-DD')
+  const hasSleepRoutine = mockRoutines.some(
+    (routine) => routine.kind === 'SLEEP',
+  )
+  const dayStart = dayjs.tz(`${date}T00:00:00`, zoneId)
+  const wake = hasSleepRoutine ? dayStart : dayStart.hour(WAKE_HOUR)
+  const sleep = hasSleepRoutine
+    ? dayStart.add(1, 'day')
+    : dayStart.hour(SLEEP_HOUR)
+  const rawStart = Math.max(wake.valueOf(), date === today ? nowMs : 0)
+  const windowStart = Math.min(
+    Math.ceil(rawStart / 300000) * 300000,
+    sleep.valueOf(),
+  )
+  const windowEnd = sleep.valueOf()
+  // 장애물은 스페이스와 상관없이 내 모든 일정이다(ADR-0037 §10). 남의 일정은 자리를 차지하지 않는다.
+  const daySchedules = mockSchedules.filter((schedule) => {
+    if (schedule.ownerId !== actor) return false
+    const span = scheduleSpan(schedule)
+    return span.end > wake.valueOf() && span.start < windowEnd
+  })
+  const occurrences = routineOccurrences(date, zoneId)
+  // 완료한 일정은 자리를 차지하지 않는다. 하루 목표(existingTaskWork)에는 그대로 센다.
+  const occupied = [
+    ...daySchedules.filter(blocksPlacement).map(scheduleSpan),
+    ...occurrences.map(({ start, end }) => ({ start, end })),
+  ]
+  const existingTaskWork = daySchedules
+    .filter((schedule) => schedule.taskId)
+    .reduce(
+      (sum, schedule) => sum + (parseMinutes(schedule.plannedDuration) ?? 30),
+      0,
+    )
+  return {
+    dayStart,
+    hasSleepRoutine,
+    windowStart,
+    windowEnd,
+    daySchedules,
+    occurrences,
+    occupied,
+    existingTaskWork,
+  }
+}
+
 const handleRoutines = async (
   path: string,
   method: string,
@@ -238,45 +294,19 @@ export const handlePlans = async (
       )
     }
 
-    // ADR-0016: 수면 생활 시간이 있으면 계획일 하루 전체에서 생활 시간을 뺀 시간, 없으면 기상~취침.
-    const hasSleepRoutine = mockRoutines.some(
-      (routine) => routine.kind === 'SLEEP',
-    )
-    const dayStart = dayjs.tz(`${date}T00:00:00`, zoneId)
-    const wake = hasSleepRoutine ? dayStart : dayStart.hour(WAKE_HOUR)
-    const sleep = hasSleepRoutine
-      ? dayStart.add(1, 'day')
-      : dayStart.hour(SLEEP_HOUR)
-    const nowMs = Date.now()
-    const rawStart = Math.max(wake.valueOf(), date === today ? nowMs : 0)
-    const windowStart = Math.min(
-      Math.ceil(rawStart / 300000) * 300000,
-      sleep.valueOf(),
-    )
-    const windowEnd = sleep.valueOf()
-
+    const actor = mockCategoryOwnerId(request) ?? 1
+    const {
+      dayStart,
+      hasSleepRoutine,
+      windowStart,
+      windowEnd,
+      occurrences,
+      occupied,
+      existingTaskWork,
+    } = planningWindow(date, zoneId, actor, Date.now())
     const scheduledTaskIds = new Set(
       mockSchedules.map((schedule) => schedule.taskId).filter(Boolean),
     )
-    // 장애물은 스페이스와 상관없이 내 모든 일정이다(ADR-0037 §10). 남의 일정은 자리를 차지하지 않는다.
-    const actor = mockCategoryOwnerId(request) ?? 1
-    const daySchedules = mockSchedules.filter((schedule) => {
-      if (schedule.ownerId !== actor) return false
-      const span = scheduleSpan(schedule)
-      return span.end > wake.valueOf() && span.start < windowEnd
-    })
-    const occurrences = routineOccurrences(date, zoneId)
-    // 완료한 일정은 자리를 차지하지 않는다. 하루 목표(existingTaskWork)에는 그대로 센다.
-    const occupied = [
-      ...daySchedules.filter(blocksPlacement).map(scheduleSpan),
-      ...occurrences.map(({ start, end }) => ({ start, end })),
-    ]
-    const existingTaskWork = daySchedules
-      .filter((schedule) => schedule.taskId)
-      .reduce(
-        (sum, schedule) => sum + (parseMinutes(schedule.plannedDuration) ?? 30),
-        0,
-      )
     const lastDue = dayjs(date).add(horizonDays, 'day').format('YYYY-MM-DD')
     const candidates = mockTasks
       .filter(
