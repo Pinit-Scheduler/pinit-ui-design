@@ -23,7 +23,11 @@ export type MockItem = {
   deferred: boolean
   outcome: MockOutcome
   outcomeVia: string | null
-  actualMinutes: number | null
+  /**
+   * [D5가 확정할 가정] 주간 리뷰 `commitments`의 실제 시간 시드. 서버 항목 행에는 없는 값이라 R1·R6은 쓰지 않는다
+   * (R6의 `actualMinutes`는 `dayOpening.ts`가 그날 완료와 연결 일정으로 계산한다).
+   */
+  weeklyActualMinutes: number | null
 }
 
 export type MockOpening = {
@@ -149,9 +153,9 @@ export const commitmentsFor = (memberId: number, weekStart: string): WeeklyCommi
       else if (item.outcome === 'PARTLY') result.partly += 1
       else if (item.outcome === 'NOT_MET') result.notMet += 1
       else result.unknown += 1
-      if (item.actualMinutes !== null && item.plannedMinutes !== null) {
+      if (item.weeklyActualMinutes !== null && item.plannedMinutes !== null) {
         result.plannedMinutes += item.plannedMinutes
-        result.actualMinutes += item.actualMinutes
+        result.actualMinutes += item.weeklyActualMinutes
       } else {
         result.actualUnknown += 1
       }
@@ -252,7 +256,7 @@ export const seedDayOpeningFixture = (today: string) => {
         deferred: seed.deferred ?? false,
         outcome: seed.outcome ?? 'NONE',
         outcomeVia: seed.outcome ? 'COMPLETION' : null,
-        actualMinutes: seed.actual ?? null,
+        weeklyActualMinutes: seed.actual ?? null,
       }
     })
     mockOpenings.push({
