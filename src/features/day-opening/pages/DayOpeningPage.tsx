@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { useScheduleCache } from '@contexts/ScheduleCacheContext'
+import { useToast } from '@contexts/ToastContext'
+import { fetchSchedules, startSchedule } from '@features/schedules/api/schedules'
+import { getRequestFailureMessage } from '@shared/api/errorMessage'
 import { StatusPanel } from '@shared/components/common'
 import { MOTION_EXIT_MS, prefersReducedMotion } from '@shared/motion/tokens'
+import { useTweenedNumber } from '@shared/motion/useTweenedNumber'
+import { dispatchScheduleChanged } from '@shared/utils/events'
+import Celebration from '../components/Celebration'
+import FinishStep from '../components/steps/FinishStep'
 import FeedbackFooter from '../components/FeedbackFooter'
 import FlowTopBar from '../components/FlowTopBar'
 import BudgetStep from '../components/steps/BudgetStep'
@@ -10,7 +18,6 @@ import ConsentStep from '../components/steps/ConsentStep'
 import FirstStep from '../components/steps/FirstStep'
 import IntroStep from '../components/steps/IntroStep'
 import PickStep from '../components/steps/PickStep'
-import StepHeading from '../components/steps/StepHeading'
 import TimeStep from '../components/steps/TimeStep'
 import WarmupStep from '../components/steps/WarmupStep'
 import YesterdayStep from '../components/steps/YesterdayStep'
@@ -19,12 +26,18 @@ import { useDayOpeningFlow, type Session } from '../hooks/useDayOpeningFlow'
 import { activeItems, budgetOf } from '../model/flow'
 import { keyIntent } from '../model/keys'
 import { calibrationChips, disclosureFor, LABELS } from '../model/labels'
+import { focusFromDraft, focusSearch } from '../model/planFocus'
 import { closeAction } from '../model/today'
+import { PLAN_PATH, TODAY_PATH } from '../paths'
 import '../day-opening.css'
 
 type Card = { key: string; element: ReactElement; phase: 'in' | 'out' }
 
 const budgetFor = (session: Session) => budgetOf(session.draft, session.today.remainingMinutes)
+
+/** 연속 숫자가 오르기 전에 기다리는 시간(배지가 튀어나온 뒤). */
+const STREAK_BUMP_DELAY_MS = 700
+const STARTABLE = new Set(['NOT_STARTED', 'SUSPENDED'])
 
 /** 카드 하나에 질문 하나. 열쇠가 바뀌면 옛 카드는 옆으로 밀려 나가고 새 카드가 들어온다. */
 const useCardSwap = (key: string, element: ReactElement): Card[] => {
@@ -53,6 +66,53 @@ const DayOpeningPage = () => {
   const flow = useDayOpeningFlow(dayKey)
   const { session, step, item, selection, setSelection, band, cta } = flow
   const stageRef = useRef<HTMLDivElement>(null)
+  const { addToast } = useToast()
+  const { upsertSchedule, setActiveSchedule } = useScheduleCache()
+  const finish = flow.finish
+  const [bumpShown, setBumpShown] = useState(false)
+  const celebrating = finish.status === 'done' && finish.celebrate
+  useEffect(() => {
+    if (!celebrating || !finish.bumped) return
+    const timer = setTimeout(() => setBumpShown(true), prefersReducedMotion() ? 0 : STREAK_BUMP_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [celebrating, finish])
+  const streakTarget =
+    finish.status === 'done' && finish.bumped ? (bumpShown ? finish.to : finish.from) : (session?.today.streak.current ?? 0)
+  const tweened = Math.round(useTweenedNumber(streakTarget))
+  // 숫자가 올라가는 것은 이번에 처음 마쳤을 때뿐이다. 그 밖에는 받은 값을 그대로 보인다.
+  const streakShown = celebrating && finish.bumped ? tweened : streakTarget
+
+  /** 첫 일 시작하기: 오늘 일정이 있으면 시작하고 오늘 화면으로, 없으면 오늘 화면을 배경으로 작업 상세를 연다. */
+  const startFirst = async () => {
+    if (!session) return
+    const draft = session.draft
+    const taskId = draft.firstTaskId ?? activeItems(draft)[0]?.taskId
+    if (taskId === undefined) {
+      navigate(TODAY_PATH, { replace: true })
+      return
+    }
+    try {
+      const schedules = await fetchSchedules(
+        { dateTime: `${session.today.date}T12:00:00`, zoneId: session.today.zoneId },
+        { allSpaces: true, mine: true },
+      )
+      const linked = schedules.find((schedule) => schedule.taskId === taskId && schedule.state !== 'COMPLETED')
+      if (linked) {
+        if (STARTABLE.has(linked.state)) {
+          const saved = await startSchedule(linked.id, undefined, linked.version)
+          upsertSchedule(saved)
+          setActiveSchedule(saved.id)
+          dispatchScheduleChanged({ scheduleId: saved.id, reason: 'state-mutated', payload: { state: saved.state } })
+        }
+        navigate(TODAY_PATH, { replace: true })
+        return
+      }
+      const background = { pathname: TODAY_PATH, search: '', hash: '', state: null, key: 'day-opening' }
+      navigate(`/app/tasks/${taskId}`, { replace: true, state: { backgroundLocation: background, returnTo: TODAY_PATH } })
+    } catch (error) {
+      addToast(getRequestFailureMessage(error, '첫 일을 시작하지 못했어요.'), 'error')
+    }
+  }
 
   const close = useCallback(() => {
     const action = closeAction(location.state, (window.history.state as { idx?: number } | null)?.idx)
@@ -202,7 +262,15 @@ const DayOpeningPage = () => {
           />
         )
       case 'finish':
-        return <StepHeading title={LABELS.finish.title} />
+        return (
+          <FinishStep
+            draft={session.draft}
+            streak={streakShown}
+            celebrate={celebrating}
+            onReopen={finish.status === 'done' && !finish.celebrate ? () => void flow.reopen() : null}
+            reopenBusy={flow.busy}
+          />
+        )
     }
   }
 
@@ -236,6 +304,17 @@ const DayOpeningPage = () => {
     )
   }
 
+  const atFinish = step?.kind === 'finish'
+  const planFocus = focusFromDraft(session.draft.items, session.draft.firstTaskId)
+  const finishBand =
+    atFinish && finish.status === 'failed' ? { tone: 'miss' as const, title: LABELS.common.saveFailed, body: finish.message } : null
+  const footerCta =
+    atFinish && finish.status === 'done' ? { ...cta, run: () => void startFirst() } : cta
+  const footerSecondary =
+    atFinish && finish.status === 'done' && planFocus
+      ? { label: LABELS.finish.toPlan, onClick: () => navigate(`${PLAN_PATH}?${focusSearch(planFocus)}`) }
+      : null
+  const shownBand = band ?? finishBand
   const chips = band?.chips
   const chipLabels = chips && item ? calibrationChips(chips.values[0], chips.values[1], item.calibrationFactor ?? 1) : null
 
@@ -244,7 +323,7 @@ const DayOpeningPage = () => {
       <div className="day-opening__column">
         <FlowTopBar
           progress={flow.progress}
-          streak={session.today.streak.current}
+          streak={streakShown}
           onClose={close}
           saveFailed={flow.saveFailed}
           onRetry={flow.retrySave}
@@ -256,10 +335,11 @@ const DayOpeningPage = () => {
             </section>
           ))}
         </div>
+        {celebrating && atFinish && <Celebration />}
         <FeedbackFooter
-          tone={band ? band.tone : flow.rejection ? 'miss' : 'none'}
-          title={band?.title}
-          body={band?.body}
+          tone={shownBand ? shownBand.tone : flow.rejection ? 'miss' : 'none'}
+          title={shownBand?.title}
+          body={shownBand?.body}
           error={flow.rejection}
           extra={
             chips && chipLabels ? (
@@ -278,10 +358,10 @@ const DayOpeningPage = () => {
               </div>
             ) : null
           }
-          ctaLabel={cta.label}
-          ctaEnabled={cta.enabled}
-          onCta={cta.run}
-          secondary={band ? null : cta.secondary}
+          ctaLabel={footerCta.label}
+          ctaEnabled={footerCta.enabled}
+          onCta={footerCta.run}
+          secondary={atFinish ? footerSecondary : band ? null : cta.secondary}
         />
       </div>
     </div>

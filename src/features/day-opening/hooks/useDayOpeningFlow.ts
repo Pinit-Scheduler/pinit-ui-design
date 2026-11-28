@@ -4,7 +4,10 @@ import { useToast } from '@contexts/ToastContext'
 import { currentAccountScope } from '@shared/hooks/useRevalidatingQuery'
 import { readText, STORAGE_KEYS, writeText } from '@shared/utils/safeStorage'
 import {
+  classifySaveError,
+  finishDayOpening,
   isConsentOutdated,
+  reopenDayOpening,
   saveDayOpeningConsent,
   saveOutcome,
   toSaveRequest,
@@ -25,6 +28,7 @@ import {
   deferTarget,
   draftFromOpening,
   progressOf,
+  reopenFlow,
   resumeFlow,
   startFlow,
   type BudgetChoice,
@@ -43,6 +47,7 @@ import {
   pickCta,
   timeBand,
 } from '../model/labels'
+import { streakTransition } from '../model/streak'
 import { gradeWarmup, type WarmupResult } from '../model/warmup'
 import { currentSaver, startSaver, type DayOpeningSaver } from './dayOpeningSaver'
 import { useSuggestions } from './useSuggestions'
@@ -166,6 +171,13 @@ export const sessionFrom = (today: DayOpeningToday): Session => {
 
 type LoadState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready' }
 
+/** 마무리(R4). `celebrate`는 이번에 처음 마쳤을 때만(마친 날을 다시 열면 축하 없이). */
+export type FinishState =
+  | { status: 'idle' }
+  | { status: 'finishing' }
+  | { status: 'failed'; message: string }
+  | { status: 'done'; version: number; celebrate: boolean; from: number; to: number; bumped: boolean }
+
 export type CtaView = {
   label: string
   enabled: boolean
@@ -185,6 +197,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
   const [rejection, setRejection] = useState<string | null>(null)
   const [saveFailed, setSaveFailed] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [finish, setFinish] = useState<FinishState>({ status: 'idle' })
   const { suggestions, request } = useSuggestions()
   const saverRef = useRef<DayOpeningSaver | null>(null)
   const savedAtRef = useRef(0)
@@ -215,6 +228,18 @@ export const useDayOpeningFlow = (dayKey: string) => {
       saverRef.current = startSaver(today.date, today.opening?.version ?? 0)
       setSaveFailed(false)
       setRejection(null)
+      setFinish(
+        next.finished && today.opening
+          ? {
+              status: 'done',
+              version: today.opening.version,
+              celebrate: false,
+              from: today.streak.current,
+              to: today.streak.current,
+              bumped: false,
+            }
+          : { status: 'idle' },
+      )
       enter(next)
       const step = current(next.flow).kind
       if (!next.finished && (step === 'why' || step === 'done')) askSuggestions(next)
@@ -299,6 +324,77 @@ export const useDayOpeningFlow = (dayKey: string) => {
     [enter],
   )
 
+  /** 충돌·날짜 바뀜(R4·R4b): 서버 문구를 한 번 알리고 새 기록으로 다시 세운다. */
+  const restartFrom = useCallback(
+    (message: string) => {
+      addToast(message, 'info')
+      refreshToday(dayKey).then(
+        (today) => begin(today),
+        (error: unknown) => addToast(getRequestFailureMessage(error, LABELS.todayCard.failed), 'error'),
+      )
+    },
+    [addToast, dayKey, begin],
+  )
+
+  /** 첫 순서 저장이 끝나기를 기다린 뒤 마친다. 성공해야 축하로 간다. */
+  const finishDay = useCallback(async () => {
+    const active = sessionRef.current
+    const saver = saverRef.current
+    if (!active || !saver) return
+    setFinish({ status: 'finishing' })
+    await saver.whenIdle()
+    const saved = saver.state()
+    if (saved.stopped) return
+    if (saved.status === 'failed' && saved.failure) {
+      setFinish({ status: 'failed', message: saved.failure.message })
+      return
+    }
+    try {
+      const response = await finishDayOpening({ date: active.today.date, expectedVersion: saved.version })
+      const transition = streakTransition(active.today.streak, response.streak)
+      setFinish({ status: 'done', version: response.version, celebrate: true, ...transition })
+      setSession((previous) => (previous ? { ...previous, finished: true, today: { ...previous.today, streak: response.streak } } : previous))
+      refreshToday(dayKey).then(
+        (today) => setSession((previous) => (previous ? { ...previous, today } : previous)),
+        () => {},
+      )
+    } catch (error) {
+      const failure = classifySaveError(error)
+      if (failure.kind === 'conflict' || failure.kind === 'day-changed') {
+        restartFrom(failure.message)
+        return
+      }
+      setFinish({ status: 'failed', message: failure.message })
+    }
+  }, [dayKey, restartFrom])
+
+  /** 마친 날의 다시 정하기(R4b): 저장된 답을 모두 고른 채 고르기부터. */
+  const reopen = useCallback(async () => {
+    const active = sessionRef.current
+    if (!active || finish.status !== 'done') return
+    setBusy(true)
+    try {
+      const response = await reopenDayOpening({ date: active.today.date, expectedVersion: finish.version })
+      saverRef.current?.setOnEffect(null)
+      saverRef.current = startSaver(active.today.date, response.version)
+      setFinish({ status: 'idle' })
+      const ctx = { ...active.ctx, askConsent: false }
+      enter({ ...active, finished: false, ctx, flow: reopenFlow(active.draft, ctx) })
+    } catch (error) {
+      const failure = classifySaveError(error)
+      if (failure.kind === 'conflict' || failure.kind === 'day-changed') restartFrom(failure.message)
+      else addToast(failure.message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }, [finish, enter, restartFrom, addToast])
+
+  const atFinish = session !== null && current(session.flow).kind === 'finish'
+  const shouldFinish = atFinish && !session?.finished && finish.status === 'idle'
+  useEffect(() => {
+    if (shouldFinish) void finishDay()
+  }, [shouldFinish, finishDay])
+
   const step = session ? current(session.flow) : null
   const item = session && step ? itemOf(session.draft, step) : undefined
 
@@ -314,6 +410,14 @@ export const useDayOpeningFlow = (dayKey: string) => {
     const { today, draft, flow } = session
     const confirm = LABELS.common.confirm
     const next = LABELS.common.next
+    if (step.kind === 'finish') {
+      if (finish.status === 'failed')
+        return { label: LABELS.common.retry, enabled: true, run: () => {
+          saverRef.current?.retry()
+          setFinish({ status: 'idle' })
+        } }
+      return { label: LABELS.finish.startFirst, enabled: finish.status === 'done', run: () => {} }
+    }
     if (band) {
       return {
         label: next,
@@ -508,5 +612,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
     cta,
     begin,
     enter,
+    finish,
+    reopen,
+    busy,
   }
 }

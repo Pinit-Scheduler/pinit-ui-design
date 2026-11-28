@@ -128,7 +128,11 @@ const recordRequests = (page) =>
       const entry = { method: request.method, path: new URL(request.url).pathname, body: init?.body ?? null, done: false, status: null }
       log.push(entry)
       return inner(input, init).then(
-        (response) => {
+        async (response) => {
+          if (entry.path.startsWith('/v2/plans')) {
+            entry.url = request.url
+            entry.response = await response.clone().text()
+          }
           entry.done = true
           entry.status = response.status
           return response
@@ -323,10 +327,206 @@ const sceneFlow = async (browser, viewport) => {
   await step(page, viewport, 'first', async () => {
     await expectHeading(page, '가장 먼저 손댈 일은 무엇인가요?')
     await card(page).locator('button.day-opening__opt').first().click()
-    await pressCta(page, '확인')
-    await page.waitForFunction(() => !document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent?.includes('먼저 손댈'))
+  })
+  const firstTitle = await card(page).locator('button.day-opening__opt[aria-pressed="true"] b').textContent()
+  await pressCta(page, '확인')
+
+  await step(page, viewport, 'finish', async () => {
+    await expectHeading(page, '오늘은 이거 해 봐요!')
+    await page.locator('.day-opening__badge--pop').waitFor()
+    await page.waitForTimeout(250)
+    assert.ok((await confettiAlpha(page)) > 0, '색종이를 그린다')
+    assert.equal(await streakText(page), '12')
+    await page.waitForTimeout(1200)
+    assert.equal(await streakText(page), '13')
+    assert.equal(await page.locator('.day-opening__plan li').count(), 3)
+    assert.equal(await page.locator('.day-opening__plan li b').first().textContent(), firstTitle, '첫 카드가 첫 순서')
+    await page.waitForTimeout(1200)
   })
   await page.close()
+}
+
+/** 시작부터 첫 순서까지 빨리 간다. `picks`를 주면 고르기에서 그 제목만 고른다. `first`는 첫 순서로 고를 제목. */
+const quickFlow = async (page, { picks = null, first = null } = {}) => {
+  await pressCta(page, '시작하기')
+  await expectHeading(page, '어제 고른 일은 어떻게 됐나요?')
+  await button(page, '건너뛰기').click()
+  await card(page).locator('.day-opening__opt').first().waitFor()
+  await card(page).locator('.day-opening__opt').first().click()
+  await pressCta(page, '확인')
+  await pressCta(page, '계속')
+  await expectHeading(page, '오늘은 어떤 일을 할까요?')
+  if (picks) {
+    const pressed = card(page).locator('.day-opening__opt[aria-pressed="true"]')
+    while ((await pressed.count()) > 0) await pressed.first().click()
+    for (const title of picks) {
+      const listed = card(page).locator('.day-opening__opt', { hasText: title })
+      if ((await listed.count()) === 0) {
+        // 후보에 없으면 검색으로 더한다.
+        const search = card(page).locator('input[type="search"]')
+        if ((await search.count()) === 0) await button(card(page), '다른 할 일 찾기').click()
+        await search.fill(title)
+        await card(page).locator('.day-opening__search .day-opening__opt', { hasText: title }).click()
+        await search.fill('')
+      }
+      await listed.first().waitFor()
+      if ((await listed.first().getAttribute('aria-pressed')) !== 'true') await listed.first().click()
+    }
+  }
+  await cta(page).click()
+  await heading(page).waitFor()
+  if ((await heading(page).textContent()) === '선택지를 AI가 제안해도 될까요?') await pressCta(page, '동의하고 계속')
+  await page.waitForFunction(() => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent !== '선택지를 AI가 제안해도 될까요?')
+  let title = await answerRemaining(page)
+  while (title === '오늘 남은 시간보다 많아요' || title === '오늘 시간 안에 들어와요') {
+    if (title === '오늘 남은 시간보다 많아요') {
+      await choose(page, '그대로 해 보기')
+      await pressCta(page, '확인')
+    }
+    await pressCta(page, '계속')
+    await page.waitForTimeout(100)
+    title = await heading(page).textContent()
+  }
+  assert.equal(title, '가장 먼저 손댈 일은 무엇인가요?')
+  const target = first ? card(page).locator('button.day-opening__opt', { hasText: first }) : card(page).locator('button.day-opening__opt').first()
+  await target.click()
+  await pressCta(page, '확인')
+  await expectHeading(page, '오늘은 이거 해 봐요!')
+}
+
+const streakText = (page) => page.locator('.day-opening__streak').textContent().then((t) => t.trim())
+const confettiAlpha = (page) =>
+  page.evaluate(() => {
+    const canvas = document.querySelector('.day-opening__confetti')
+    if (!canvas) return null
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+    let sum = 0
+    for (let i = 3; i < data.length; i += 4) sum += data[i]
+    return sum
+  })
+
+const sceneReduced = async (browser, viewport) => {
+  const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1, reducedMotion: 'reduce' })
+  watch(page, viewport)
+  await login(page)
+  await openFlow(page)
+  await step(page, viewport, 'finish-reduced', async () => {
+    await quickFlow(page)
+    // 움직임 줄이기에서는 기다리거나 올라가지 않고 바로 바뀐다(마무리 응답 직후).
+    await page.waitForFunction(() => document.querySelector('.day-opening__streak')?.textContent?.trim() === '13', null, { timeout: 400 })
+    await page.waitForTimeout(300)
+    assert.equal(await confettiAlpha(page), 0, '색종이를 그리지 않는다')
+  })
+  await page.close()
+}
+
+const scenePlan = async (browser, viewport) => {
+  const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
+  watch(page, viewport)
+  await login(page)
+  await recordRequests(page)
+  await openFlow(page)
+  await quickFlow(page, { picks: ['발표 자료 만들기', '분기 보고서 초안', '메일함 정리'], first: '분기 보고서 초안' })
+  await step(page, viewport, 'to-plan', async () => {
+    await button(page, '하루 계획에 배치하기').click()
+    await page.waitForURL(/\/app\/plan\?taskIds=\d+(,\d+)*&minutes=\d+(,\d+)*$/)
+    const params = new URL(page.url()).searchParams
+    const ids = params.get('taskIds').split(',').map(Number)
+    const minutes = params.get('minutes').split(',').map(Number)
+    assert.equal(ids[0], 5, '첫 순서가 먼저')
+    await page.getByText(`하루 열기에서 고른 ${ids.length}개만 오늘 몫 시간으로 보여 줘요.`).waitFor()
+    await page.waitForFunction(() => window.__qaRequests.some((r) => r.path === '/v2/plans' && r.url?.includes('taskIds=') && r.done))
+    const plan = await page.evaluate(() => JSON.parse(window.__qaRequests.filter((r) => r.path === '/v2/plans' && r.url?.includes('taskIds=')).at(-1).response))
+    assert.ok(plan.blocks.length > 0, '고른 일의 블록')
+    for (const block of plan.blocks) {
+      const index = ids.indexOf(block.taskId)
+      assert.ok(index >= 0, `고른 일만: ${block.taskId}`)
+      const m = /^PT(?:(\d+)H)?(?:(\d+)M)?/.exec(block.duration)
+      assert.equal(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0), minutes[index], '고른 분')
+    }
+    await page.locator('.plan-page__apply').click()
+    await page.waitForFunction(() => window.__qaRequests.some((r) => r.path === '/v2/plans/apply' && r.done))
+    const applied = await page.evaluate(() => {
+      const entry = window.__qaRequests.find((r) => r.path === '/v2/plans/apply')
+      return { body: JSON.parse(entry.body), response: JSON.parse(entry.response) }
+    })
+    for (const [index, block] of applied.body.blocks.entries()) {
+      assert.equal(block.plannedMinutes, minutes[ids.indexOf(block.taskId)])
+      const made = applied.response.schedules[index]
+      const m = /^PT(?:(\d+)H)?(?:(\d+)M)?/.exec(made.plannedDuration)
+      assert.equal(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0), block.plannedMinutes, '그 길이의 일정')
+    }
+  })
+  await step(page, viewport, 'plan-all', async () => {
+    await button(page, '모든 작업 보기').click()
+    await page.waitForFunction(() => !window.location.search.includes('taskIds'))
+    await page.locator('.plan-page__focus').waitFor({ state: 'detached' })
+  })
+  await page.close()
+}
+
+const sceneRevisit = async (browser, viewport) => {
+  const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
+  watch(page, viewport)
+  await login(page)
+  await openFlow(page)
+  await quickFlow(page)
+  const kept = await page.locator('.day-opening__plan li b').allTextContents()
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  await openFlow(page)
+  await step(page, viewport, 'revisit', async () => {
+    await expectHeading(page, '오늘은 이거 해 봐요!')
+    assert.equal(await page.locator('.day-opening__confetti').count(), 0, '축하 없이')
+    assert.equal(await page.locator('.day-opening__badge--pop').count(), 0)
+    assert.equal(await streakText(page), '13')
+    await button(page, '다시 정하기').click()
+    await expectHeading(page, '오늘은 어떤 일을 할까요?')
+    const pressed = await card(page).locator('.day-opening__opt[aria-pressed="true"] b').allTextContents()
+    assert.deepEqual([...pressed].sort(), [...kept].sort(), '저장된 고르기')
+  })
+  await cta(page).click()
+  await page.waitForFunction(() => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent !== '오늘은 어떤 일을 할까요?')
+  let title = await answerRemaining(page)
+  while (title !== '가장 먼저 손댈 일은 무엇인가요?') {
+    if (title === '오늘 남은 시간보다 많아요') {
+      await choose(page, '그대로 해 보기')
+      await pressCta(page, '확인')
+    }
+    await pressCta(page, '계속')
+    await page.waitForTimeout(100)
+    title = await heading(page).textContent()
+  }
+  await pressCta(page, '확인')
+  await expectHeading(page, '오늘은 이거 해 봐요!')
+  await page.waitForTimeout(1200)
+  assert.equal(await streakText(page), '13', '다시 마쳐도 연속 그대로')
+  await page.close()
+}
+
+const sceneStartFirst = async (browser, viewport) => {
+  for (const [first, hasSchedule] of [['UI 리서치 정리', true], ['발표 자료 만들기', false]]) {
+    const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
+    watch(page, viewport)
+    await login(page)
+    await openFlow(page)
+    const picks = hasSchedule ? null : ['발표 자료 만들기', '메일함 정리']
+    await quickFlow(page, { picks, first })
+    await step(page, viewport, hasSchedule ? 'start-first-scheduled' : 'start-first-detail', async () => {
+      await pressCta(page, '첫 일 시작하기')
+      if (hasSchedule) {
+        await page.waitForURL(/\/app\/today$/)
+        await page.locator('.mini-player').first().waitFor()
+        await page.getByText(first).first().waitFor()
+      } else {
+        await page.waitForURL(/\/app\/tasks\/4$/)
+        await page.getByRole('dialog').getByText(first).first().waitFor()
+        await page.keyboard.press('Escape')
+        await page.waitForURL(/\/app\/today$/)
+      }
+    }, { dark: false })
+    await page.close()
+  }
 }
 
 const sceneKeyboard = async (browser, viewport) => {
@@ -360,7 +560,14 @@ const watch = (page, viewport) => {
   page.on('pageerror', (error) => errors.push(`${viewport} pageerror: ${error.message}`))
 }
 
-const scenes = { flow: sceneFlow, keyboard: sceneKeyboard }
+const scenes = {
+  flow: sceneFlow,
+  reduced: sceneReduced,
+  plan: scenePlan,
+  revisit: sceneRevisit,
+  'start-first': sceneStartFirst,
+  keyboard: sceneKeyboard,
+}
 
 await mkdir(output, { recursive: true })
 const browser = await chromium.launch()
