@@ -257,6 +257,51 @@ const handleRoutines = async (
   return null
 }
 
+const FOCUS_MAX = 8
+const FOCUS_MIN_MINUTES = 5
+const FOCUS_MAX_MINUTES = 720
+const FOCUS_STEP = 5
+// 임시 문구. D4에서 D1 `PlanRequestPolicy`와 대조한다.
+const FOCUS_INVALID = '고른 할 일과 시간을 다시 확인해 주세요.'
+
+/**
+ * 하루 계획의 선택 `taskIds`·`minutes`(ADR-0038 §5). 둘 다 없으면 null, 하나만 있거나 모양이 틀리면 'invalid'.
+ * 주면 그 할 일만 후보로 두고(미완료·일정 없음은 그대로, 마감 범위·하루 목표 거름은 건너뜀), 블록 길이는 그 분이다.
+ */
+const readPlanFocus = (
+  searchParams: URLSearchParams,
+): { taskIds: number[]; minutes: number[] } | null | 'invalid' => {
+  const rawIds = searchParams.get('taskIds')
+  const rawMinutes = searchParams.get('minutes')
+  if (rawIds === null && rawMinutes === null) return null
+  const list = (value: string | null) =>
+    value && value.split(',').every((part) => /^\d+$/.test(part))
+      ? value.split(',').map(Number)
+      : null
+  const taskIds = list(rawIds)
+  const minutes = list(rawMinutes)
+  if (
+    !taskIds ||
+    !minutes ||
+    taskIds.length !== minutes.length ||
+    taskIds.length < 1 ||
+    taskIds.length > FOCUS_MAX ||
+    taskIds.some((id) => id < 1) ||
+    new Set(taskIds).size !== taskIds.length ||
+    minutes.some(
+      (m) => m < FOCUS_MIN_MINUTES || m > FOCUS_MAX_MINUTES || m % FOCUS_STEP !== 0,
+    )
+  )
+    return 'invalid'
+  return { taskIds, minutes }
+}
+
+/** 적용 블록의 `plannedMinutes`가 있으면 그 길이, 없으면 작업의 예상 시간. */
+const plannedMinutesOf = (block: { plannedMinutes?: number }, task: Task) =>
+  typeof block.plannedMinutes === 'number' && block.plannedMinutes > 0
+    ? block.plannedMinutes
+    : effectiveExpectedMinutes(task)
+
 export const handlePlans = async (
   path: string,
   method: string,
@@ -294,6 +339,10 @@ export const handlePlans = async (
       )
     }
 
+    // ADR-0038 §5: 하루 열기에서 고른 할 일만 그 분으로. 주지 않으면 지금과 같다.
+    const focus = readPlanFocus(searchParams)
+    if (focus === 'invalid')
+      return errorBody(400, 'Bad Request', FOCUS_INVALID, path)
     const actor = mockCategoryOwnerId(request) ?? 1
     const {
       dayStart,
@@ -308,7 +357,15 @@ export const handlePlans = async (
       mockSchedules.map((schedule) => schedule.taskId).filter(Boolean),
     )
     const lastDue = dayjs(date).add(horizonDays, 'day').format('YYYY-MM-DD')
-    const candidates = mockTasks
+    const focusedTasks = focus
+      ? focus.taskIds.flatMap((taskId) => {
+          const task = mockTasks.find((candidate) => candidate.id === taskId)
+          return task && !isCompleted(task) && !scheduledTaskIds.has(task.id)
+            ? [{ task, must: task.dueDate.date <= date }]
+            : []
+        })
+      : null
+    const candidates = focusedTasks ?? mockTasks
       .filter(
         (task) =>
           !isCompleted(task) &&
@@ -329,7 +386,9 @@ export const handlePlans = async (
     const unplaced: unknown[] = []
     let plannedWork = 0
     candidates.forEach(({ task, must }) => {
-      const minutes = effectiveExpectedMinutes(task)
+      const minutes = focus
+        ? focus.minutes[focus.taskIds.indexOf(task.id)]
+        : effectiveExpectedMinutes(task)
       if ((task.inboundDependencyCount ?? 0) > 0) {
         unplaced.push({
           taskId: task.id,
@@ -340,6 +399,7 @@ export const handlePlans = async (
         return
       }
       if (
+        !focus &&
         !must &&
         existingTaskWork + plannedWork + minutes > DAILY_OBJECTIVE_MINUTES
       ) {
@@ -418,7 +478,11 @@ export const handlePlans = async (
       blocks,
       unplaced,
       objective: {
-        dailyObjectiveWork: isoMinutes(DAILY_OBJECTIVE_MINUTES),
+        dailyObjectiveWork: isoMinutes(
+          focus
+            ? focus.minutes.reduce((sum, minutes) => sum + minutes, 0)
+            : DAILY_OBJECTIVE_MINUTES,
+        ),
         existingTaskWork: isoMinutes(existingTaskWork),
         plannedWork: isoMinutes(plannedWork),
         used: isoMinutes(existingTaskWork + plannedWork),
@@ -489,7 +553,7 @@ export const handlePlans = async (
           `task ${task.id} already has schedule ${linked.id}`,
         )
       const start = dayjs.tz(block.startTime, body.zoneId).valueOf()
-      const end = start + effectiveExpectedMinutes(task) * 60000
+      const end = start + plannedMinutesOf(block, task) * 60000
       if (start < Date.now())
         reject('STARTS_IN_PAST', `starts at ${block.startTime}, before now`)
       mockSchedules
@@ -554,7 +618,7 @@ export const handlePlans = async (
         state: 'NOT_STARTED',
         taskId: task.id,
         duration: 'PT0S',
-        plannedDuration: isoMinutes(effectiveExpectedMinutes(task)),
+        plannedDuration: isoMinutes(plannedMinutesOf(block, task)),
       }
       mockSchedules.push(schedule)
       inheritMockTaskScheduleCategory(task.id, schedule.id)
