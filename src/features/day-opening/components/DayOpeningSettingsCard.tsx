@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import SavedMark from '@shared/components/motion/SavedMark'
-import { readText, STORAGE_KEYS, writeText } from '@shared/utils/safeStorage'
+import { currentAccountScope } from '@shared/hooks/useRevalidatingQuery'
+import { accountStorageKey, readText, STORAGE_KEYS, writeText } from '@shared/utils/safeStorage'
 import useSavedFlash from '@features/settings/hooks/useSavedFlash'
 import { LABELS } from '../model/labels'
 
@@ -12,10 +13,13 @@ const remove = (key: string) => {
   }
 }
 
-/** 설정의 하루 열기 카드: 아침 자동 열기(이 기기에만), 거절한 AI 제안 동의를 다시 묻기. */
+/** 지금 계정의 거절 기억. 다른 계정의 거절은 보이지도 지우지도 않는다. */
+const declinedKey = () => accountStorageKey(STORAGE_KEYS.dayOpeningAiDeclined, currentAccountScope())
+
+/** 설정의 하루 열기 카드: 아침 자동 열기(이 기기에만), 이 계정이 거절한 AI 제안 동의를 다시 묻기. */
 const DayOpeningSettingsCard = () => {
   const [autoOpen, setAutoOpen] = useState(() => readText(STORAGE_KEYS.dayOpeningAutoOpen) !== '0')
-  const [declined, setDeclined] = useState(() => readText(STORAGE_KEYS.dayOpeningAiDeclined) !== null)
+  const [declined, setDeclined] = useState(() => readText(declinedKey()) !== null)
   const { flash, isFlashing } = useSavedFlash()
 
   const toggle = () => {
@@ -58,7 +62,7 @@ const DayOpeningSettingsCard = () => {
               className="workspace-button"
               style={{ whiteSpace: 'nowrap' }}
               onClick={() => {
-                remove(STORAGE_KEYS.dayOpeningAiDeclined)
+                remove(declinedKey())
                 setDeclined(false)
               }}
             >

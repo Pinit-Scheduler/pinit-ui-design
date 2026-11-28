@@ -598,7 +598,10 @@ const sceneAutoOff = async (browser, viewport) => {
     assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
     await mock(page, () => {
       window.__pinitMock.dayOpening.resetToday()
-      localStorage.removeItem('pinit.dayOpening.autoOpenedOn')
+      // 계정마다 따로 둔다(`pinit.dayOpening.autoOpenedOn.{계정}`).
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith('pinit.dayOpening.autoOpenedOn'))
+        .forEach((key) => localStorage.removeItem(key))
     })
     await goTab(page, '오늘')
     await page.waitForURL(/\/app\/today$/)

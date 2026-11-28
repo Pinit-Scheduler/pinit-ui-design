@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useOnboarding } from '@features/onboarding'
 import { currentAccountScope } from '@shared/hooks/useRevalidatingQuery'
 import { isNativeShell } from '@shared/native/nativeShell'
-import { readText, STORAGE_KEYS, writeText } from '@shared/utils/safeStorage'
+import { accountStorageKey, readText, STORAGE_KEYS, writeText } from '@shared/utils/safeStorage'
 import { requestCompletionCheck } from '../completionCheckStore'
 import { useDayOpeningToday } from '../hooks/useDayOpeningToday'
 import { formatMinutes } from '../model/format'
@@ -54,16 +54,17 @@ export default function DayOpeningTodayCard() {
   useEffect(() => {
     if (!data || opened.current || touring) return
     const account = currentAccountScope()
+    const openedKey = accountStorageKey(STORAGE_KEYS.dayOpeningAutoOpenedOn, account)
     const open = shouldAutoOpen({
       enabled: readText(STORAGE_KEYS.dayOpeningAutoOpen) !== '0',
       nativeShell: isNativeShell(),
       today: data,
-      openedOn: readText(STORAGE_KEYS.dayOpeningAutoOpenedOn),
+      openedOn: readText(openedKey),
       account,
     })
     if (!open) return
     opened.current = true
-    writeText(STORAGE_KEYS.dayOpeningAutoOpenedOn, openedOnValue(account, data.date))
+    writeText(openedKey, openedOnValue(account, data.date))
     navigate(DAY_OPENING_PATH, { state: { from: 'today' } })
   }, [data, navigate, touring])
 

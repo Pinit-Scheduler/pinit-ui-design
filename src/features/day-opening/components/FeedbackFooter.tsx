@@ -8,7 +8,7 @@ type FeedbackFooterProps = {
   body?: string
   /** 띠 안의 덧붙임(보정 칩 등). */
   extra?: ReactNode
-  /** 서버가 거절한 저장의 문구. 띠 아래 줄에 그대로 보인다. */
+  /** 서버가 거절한 저장의 문구. 띠 아래 줄에 그대로 보이고 화면 읽기 프로그램이 바로 읽는다. */
   error?: string | null
   ctaLabel: string
   ctaEnabled: boolean
@@ -29,7 +29,11 @@ const FeedbackFooter = ({ tone, title, body, extra, error, ctaLabel, ctaEnabled,
           </div>
         )}
       </div>
-      {error && <p className="day-opening__foot-error">{error}</p>}
+      {error && (
+        <p className="day-opening__foot-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="day-opening__foot-actions">
         {secondary && (
           <button type="button" className="day-opening__secondary" onClick={secondary.onClick}>

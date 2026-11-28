@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getRequestFailureMessage, readFailureMessage } from '@shared/api/errorMessage'
 import { useToast } from '@contexts/ToastContext'
 import { currentAccountScope } from '@shared/hooks/useRevalidatingQuery'
-import { readText, STORAGE_KEYS, writeText } from '@shared/utils/safeStorage'
+import { accountStorageKey, readText, STORAGE_KEYS, writeText } from '@shared/utils/safeStorage'
 import {
   classifySaveError,
   finishDayOpening,
@@ -148,11 +148,12 @@ const selectionFor = (session: Session): Selection => {
 
 /** 새로 읽은 R1로 흐름을 세운다: 기록이 없으면 처음부터, 진행 중이면 이어 하기, 마친 날이면 마무리. */
 export const sessionFrom = (today: DayOpeningToday): Session => {
-  const declined = readText(STORAGE_KEYS.dayOpeningAiDeclined)
+  const account = currentAccountScope()
+  const declined = readText(accountStorageKey(STORAGE_KEYS.dayOpeningAiDeclined, account))
   const ctx: FlowContext = {
     hasYesterday: today.yesterdayPending.length > 0,
     hasWarmup: today.warmup !== null,
-    askConsent: shouldAskConsent(today.suggestions, declined, currentAccountScope(), DAY_OPENING_DISCLOSURE_VERSION),
+    askConsent: shouldAskConsent(today.suggestions, declined, account, DAY_OPENING_DISCLOSURE_VERSION),
     preselectedCount: today.candidates.filter((candidate) => candidate.preselected).length,
   }
   const opening = today.opening
@@ -512,9 +513,10 @@ export const useDayOpeningFlow = (dayKey: string) => {
           secondary: {
             label: LABELS.consent.decline,
             onClick: () => {
+              const account = currentAccountScope()
               writeText(
-                STORAGE_KEYS.dayOpeningAiDeclined,
-                declinedValue(currentAccountScope(), today.suggestions.consent.currentVersion),
+                accountStorageKey(STORAGE_KEYS.dayOpeningAiDeclined, account),
+                declinedValue(account, today.suggestions.consent.currentVersion),
               )
               askSuggestions(session)
               setBand({ tone: 'good', title: LABELS.consent.declinedTitle, body: LABELS.consent.declinedBody })

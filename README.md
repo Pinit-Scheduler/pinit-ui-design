@@ -111,15 +111,28 @@ node qa/day-opening/local.mjs
 - `setRemainingMinutes(n | null)`: R1의 남은 시간. `null`이면 시간창·생활 시간·일정으로 계산합니다.
 - `failNextSave('lost' | 'server' | null)`: 다음 저장(R2) 한 번을 실패시킵니다. `server`는 반영하지 않고 500, `lost`는 반영한 뒤 503입니다.
 - `remoteSave()`: 다른 화면이 저장한 것처럼 오늘 기록의 version을 올립니다(다음 저장이 409 충돌).
+- `setWithdrawn(on)`: 회원 1의 탈퇴 표시(기본 꺼짐). 켜면 처음 저장과 AI 동의가 409 `MEMBER_WITHDRAWN`입니다.
 - `resetToday()`: 오늘 기록을 지웁니다(다음 날을 흉내 낼 때).
 
-mock 회원 1(demo)에게는 어제부터 12일 전까지 날마다 마친 기록이 있습니다(연속 12, 어제의 `UI 리서치 정리`는 결과 없음). 규칙 위반 문구는 D1의 `DayOpeningErrorMessages`(pinit-monolith)와 같습니다.
+mock 회원 1(demo)에게는 어제부터 12일 전까지 날마다 마친 기록이 있습니다(연속 12, 어제의 `UI 리서치 정리`는 결과 없음).
 
-### D1·D5가 확정할 가정
+### D1 백엔드와 맞춘 것
 
-- **R6 응답 모양**: `{from, to, openings: DayOpeningView[]}`. 화면은 R6를 쓰지 않고 mock과 API 함수만 둡니다.
-- **주간 리뷰의 `commitments` 뜻**: `openedDays`는 마친 날 수, `items`와 결과 넷은 마친 날의 미루지 않은 항목, `deferred`는 미룬 항목, `plannedMinutes`·`actualMinutes`는 실제 시간을 아는 항목끼리의 합, `actualUnknown`은 나머지, `misses[]`는 `PARTLY`·`NOT_MET` 항목입니다.
-- **하루 계획의 고른 일**(`taskIds`·`minutes`): 주면 고른 할 일만 후보로 두고(미완료·일정 없음 조건은 그대로) 마감 범위와 하루 목표 거름을 건너뛰며, 하루 목표는 고른 분의 합, 블록 길이는 그 분입니다. 고른 스페이스·프로젝트를 싣지 않습니다(고른 일은 여러 스페이스에 걸칠 수 있습니다). 모양이 틀리면 400 `고른 할 일과 시간을 다시 확인해 주세요.`(임시 문구).
+pinit-monolith의 하루 열기(`interfaces/dayopening`, `application/dayopening`)와 하루 계획(`PlanControllerV2`, `DayPlanningService`, `PlanRequestPolicy`)을 기준으로 mock을 맞췄습니다. 문구는 `DayOpeningErrorMessages`, `PlanningErrorMessages`, `RequestErrorMessages`의 것을 그대로 씁니다.
+
+- **검사 차례**: 저장(R2)은 요청 날짜(`DAY_CHANGED`, `latestVersion`은 오늘 행의 version 또는 0) → 처음 저장이면 탈퇴(`MEMBER_WITHDRAWN`) → 마친 날(`DAY_FINISHED`, 읽은 version이 맞아도) → version(`VERSION_CONFLICT`) → 항목 규칙. 결과 입력(R5)은 모양 → `OUTCOME_NONE` → 없는 항목 404(전체 `ErrorResponse`). AI 동의는 안내 버전 → 탈퇴.
+- **화면이 409를 다루는 법**: `VERSION_CONFLICT`·`DAY_FINISHED`는 서버 문구를 한 번 알리고 최신 기록으로 다시 세웁니다(저절로 다시 보내지 않습니다). `DAY_CHANGED`는 새 날로 다시 시작합니다. `MEMBER_WITHDRAWN`은 계획대로 잃은 저장(서버 문구와 다시 시도)으로 둡니다.
+- **고를 수 있는 할 일**: 보이고 미완료이고 개인 스페이스의 것이거나 담당이 나. R2는 오늘 기록에 아직 없는 할 일에만 이 검사를 하고, 남는 항목은 완료·휴지통·담당 바뀜 뒤에도 고를 때의 제목으로 남깁니다.
+- **마무리·다시 정하기**: R4는 마친 날에 마친 뒤 version이나 그 직전 version으로 와도 같은 값, R4b는 마치지 않은 날이면 같은 version을 돌려주고 아무것도 바꾸지 않습니다.
+- **400 모양**: 빠진 값은 `date`·`expectedVersion`·`items`·`items[i]`·`items[i].taskId`를 모두, 값의 종류가 틀리면 처음 틀린 곳 하나(`items[1].impactSource` 모양)를 `입력한 내용을 다시 확인해 주세요.`로 답합니다. JSON이 아니면 `errors` 없이 `요청을 처리하지 못했어요. 화면을 새로고침한 뒤 다시 시도해 주세요.` R6의 거꾸로 된 기간은 `from`의 `RANGE_INVALID`, 62일 초과는 `to`의 `RANGE_TOO_LONG`, 읽지 못한 날짜는 `errors` 없는 일반 400입니다.
+- **실제 시간**: R1에는 없고(null), R6는 그날 완료한 할 일에 내 일정이 연결돼 있으면 그 일정의 경과 분입니다.
+- **R1 후보의 오늘 일정**: 오늘 시작하는 내 미완료 일정만 순서를 앞당깁니다.
+- **하루 계획의 고른 일**(`taskIds`·`minutes`): 고른 할 일 가운데 보이고 미완료이고 내게 배정됐거나 개인 스페이스의 것, 쪼개기 잠금과 내 일정이 없는 것만 후보이고, 반복 회차는 그 날짜에만입니다. 마감 범위는 보지 않습니다. `taskIds`의 차례는 보지 않고 플래너 차례(필수 등급, 마감, 중요도, 난이도, 만든 때, id)로 놓으므로, 화면도 첫 순서를 앞에 두어 보내지 않고 "먼저 배치된다"고 말하지 않습니다. 블록 길이는 그 분(보정 없음), 하루 목표는 그날 기존 작업 일정 시간 + 고른 분의 합입니다. 고른 스페이스·프로젝트는 싣지 않습니다. 개수·겹침이 틀리면 400 `FOCUS_SELECTION`, 분이 5~720·5분 단위가 아니면 `PLANNED_MINUTES`(승인 블록의 `plannedMinutes`도 같음), 숫자로 읽지 못하면 일반 문구입니다.
+
+### D5가 확정할 가정
+
+- **주간 리뷰의 `commitments`**: 백엔드에 아직 없습니다(D5). 화면은 이 키가 없을 수 있다고 보고, mock만 다음 뜻으로 답합니다. `openedDays`는 마친 날 수, `items`와 결과 넷은 마친 날의 미루지 않은 항목, `deferred`는 미룬 항목, `plannedMinutes`·`actualMinutes`는 실제 시간을 아는 항목끼리의 합, `actualUnknown`은 나머지, `misses[]`는 `PARTLY`·`NOT_MET` 항목입니다. 이 실제 시간은 mock 기록의 시드 값(`weeklyActualMinutes`)이고 R6의 계산과 다릅니다.
+- **R6 응답 모양**: `{from, to, openings: DayOpeningView[]}`은 D1 백엔드와 같습니다. 화면은 아직 R6를 쓰지 않고 mock과 API 함수만 둡니다.
 
 ### 확인하지 않았다
 

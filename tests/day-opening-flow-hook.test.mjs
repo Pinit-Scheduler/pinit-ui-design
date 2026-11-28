@@ -60,8 +60,9 @@ const today = {
 }
 
 /** R2·R4를 손으로 답하는 하루 열기 흐름. */
-const setup = () => {
+const setup = (overrides = {}, storage = new Map()) => {
   const h = hookRunner()
+  const read = { ...today, ...overrides }
   const requests = []
   const api = transpile('../src/features/day-opening/api/dayOpeningApi.ts', {
     '@shared/api/config': { buildApiUrl: (path, version) => `https://api.test/${version}${path}` },
@@ -85,9 +86,14 @@ const setup = () => {
     react: h.react,
     '@contexts/ToastContext': { useToast: () => toast },
     '@shared/hooks/useRevalidatingQuery': { currentAccountScope: () => 'a' },
-    '@shared/utils/safeStorage': { readText: () => null, writeText: () => {}, STORAGE_KEYS: { dayOpeningAiDeclined: 'k' } },
+    '@shared/utils/safeStorage': {
+      readText: (key) => storage.get(key) ?? null,
+      writeText: (key, value) => storage.set(key, value),
+      accountStorageKey: (key, account) => `${key}.${account}`,
+      STORAGE_KEYS: { dayOpeningAiDeclined: 'pinit.dayOpening.aiDeclined' },
+    },
     '../api/dayOpeningApi': api,
-    '../api/dayOpeningQuery': { refreshToday: async () => today },
+    '../api/dayOpeningQuery': { refreshToday: async () => (Object.keys(overrides).length > 0 ? read : today) },
     '../model/answers': model('answers'),
     '../model/consent': model('consent'),
     '../model/flow': model('flow'),
@@ -108,7 +114,7 @@ const setup = () => {
     await settle()
     return render()
   }
-  return { render, answer, requests, toasts }
+  return { render, answer, requests, toasts, storage }
 }
 
 const chooseFirst = async (flow, render, taskId) => {
@@ -173,4 +179,22 @@ test('마무리를 기다리는 중 다른 화면이 마치면 서버 문구를 
   } finally {
     today.opening = opening
   }
+})
+
+test('AI 동의 거절은 계정마다 기억한다', async () => {
+  const { render, storage } = setup({ suggestions: { ...today.suggestions, available: true }, opening: null, candidates: [] })
+  render()
+  await settle()
+  const flow = render()
+  assert.equal(flow.session.ctx.askConsent, true)
+  storage.set('pinit.dayOpening.aiDeclined.b', 'b|1')
+  const other = setup({ suggestions: { ...today.suggestions, available: true }, opening: null }, storage)
+  other.render()
+  await settle()
+  assert.equal(other.render().session.ctx.askConsent, true, '다른 계정의 거절은 이 계정에 쓰지 않는다')
+  storage.set('pinit.dayOpening.aiDeclined.a', 'a|1')
+  const declined = setup({ suggestions: { ...today.suggestions, available: true }, opening: null }, storage)
+  declined.render()
+  await settle()
+  assert.equal(declined.render().session.ctx.askConsent, false)
 })
