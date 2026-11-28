@@ -3,12 +3,9 @@
  * 이 기기에서 그 계정이 그 버전을 거절하지 않았을 때만 묻는다.
  */
 
-export type SuggestionAvailability = {
-  available: boolean
-  consent: { currentVersion: string; consented: boolean; provider: string }
-  dailyLimit: number
-  usedToday: number
-}
+import type { SuggestionAvailability } from '../api/dayOpeningApi'
+
+export type { SuggestionAvailability }
 
 export const declinedValue = (account: string, version: string): string => `${account}|${version}`
 

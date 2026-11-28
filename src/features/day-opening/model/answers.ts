@@ -1,3 +1,4 @@
+import type { SuggestionSource, SuggestionsResponse } from '../api/dayOpeningApi'
 import { TIME_CHIPS } from './labels'
 
 /**
@@ -5,12 +6,7 @@ import { TIME_CHIPS } from './labels'
  * 화면은 받은 글의 개수·길이를 판단하지 않고 앞의 셋만 보인다.
  */
 
-export type SuggestionSource = 'AI' | 'HISTORY' | 'NONE'
-
-export type SuggestionsResponse = {
-  source: SuggestionSource
-  items: { taskId: number; impacts: string[]; doneConditions: string[] }[]
-}
+export type { SuggestionSource, SuggestionsResponse }
 
 export type Suggestions =
   | { status: 'loading'; requestId: number }

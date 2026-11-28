@@ -3,7 +3,9 @@
  * 시안(docs/projects/day-opening/mockup.html)의 buildSteps·progress·budget·first를 옮겼다.
  */
 
-export type AnswerSource = 'AI' | 'HISTORY' | 'TYPED'
+import type { AnswerSource } from '../api/dayOpeningApi'
+
+export type { AnswerSource }
 
 export type DraftItem = {
   taskId: number

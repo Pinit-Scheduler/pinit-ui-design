@@ -2,7 +2,9 @@ import { LABELS } from './labels'
 
 /** 몸풀기 문제. 서버가 준 정답 번호로 화면이 채점하고 저장하지 않는다(틀려도 잃는 것 없음). */
 
-export type WarmupQuestion = { kind: string; prompt: string; choices: string[]; answerIndex: number; explanation: string }
+import type { WarmupQuestion } from '../api/dayOpeningApi'
+
+export type { WarmupQuestion }
 
 export type WarmupResult = {
   correct: boolean
