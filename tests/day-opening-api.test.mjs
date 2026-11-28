@@ -99,6 +99,12 @@ test('저장 실패를 넷으로 가른다', () => {
     latestVersion: 4,
     message: '먼저 바뀌었어요.',
   })
+  const finished = '오늘의 하루 열기는 이미 마쳤어요. 다시 정하기를 누른 뒤 고쳐 주세요.'
+  assert.deepEqual(
+    plain(api.classifySaveError(apiError(finished, 409, { code: 'DAY_FINISHED', message: finished, latestVersion: 5 }))),
+    { kind: 'conflict', latestVersion: 5, message: finished },
+    '마친 날은 충돌처럼 한 번 알리고 최신 기록으로 간다(다시 시도하지 않는다)',
+  )
   assert.deepEqual(plain(api.classifySaveError(apiError('날짜가 바뀜', 409, { code: 'DAY_CHANGED', message: '날짜가 바뀜', latestVersion: null }))), {
     kind: 'day-changed',
     message: '날짜가 바뀜',

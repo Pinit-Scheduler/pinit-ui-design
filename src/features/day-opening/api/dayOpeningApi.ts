@@ -201,13 +201,16 @@ const violationsOf = (errors: unknown) =>
       })
     : []
 
+/** 최신 기록을 다시 읽어야 하는 409. `DAY_FINISHED`는 다른 화면이 오늘을 마쳐서 다시 정하기 없이는 저장되지 않는 경우다. */
+const RELOAD_CODES = new Set(['VERSION_CONFLICT', 'DAY_FINISHED'])
+
 /**
- * 저장 실패를 저장 줄의 네 사건으로 가른다. 409 `VERSION_CONFLICT`는 충돌, 409 `DAY_CHANGED`는 날짜 바뀜,
- * 400은 규칙 위반, 그 밖(409 `MEMBER_WITHDRAWN`, 응답 없음, 5xx, 취소)은 잃은 저장이다.
+ * 저장 실패를 저장 줄의 네 사건으로 가른다. 409 `VERSION_CONFLICT`·`DAY_FINISHED`는 충돌(한 번 알리고 최신 기록으로),
+ * 409 `DAY_CHANGED`는 날짜 바뀜, 400은 규칙 위반, 그 밖(409 `MEMBER_WITHDRAWN`, 응답 없음, 5xx, 취소)은 잃은 저장이다.
  */
 export const classifySaveError = (error: unknown): SaveFailure => {
   const response = answered(error)
-  if (response?.status === 409 && response.body.code === 'VERSION_CONFLICT') {
+  if (response?.status === 409 && RELOAD_CODES.has(String(response.body.code))) {
     const { latestVersion } = response.body
     return {
       kind: 'conflict',

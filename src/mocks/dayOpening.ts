@@ -59,6 +59,7 @@ const MESSAGES = {
   TASK_NOT_PICKABLE: '고를 수 없는 할 일이 들어 있어요. 최신 내용을 불러온 뒤 다시 골라 주세요.',
   CONCURRENT_CHANGE: '다른 화면에서 오늘의 하루 열기가 먼저 바뀌었어요. 최신 내용을 불러온 뒤 다시 골라 주세요.',
   DAY_CHANGED: '날짜가 바뀌었어요. 오늘의 하루 열기를 새로 시작해 주세요.',
+  DAY_FINISHED: '오늘의 하루 열기는 이미 마쳤어요. 다시 정하기를 누른 뒤 고쳐 주세요.',
   ITEM_NOT_FOUND: '찾는 항목이 없어요. 화면을 새로고침한 뒤 다시 시도해 주세요.',
   RANGE_TOO_LONG: '한 번에 62일까지만 볼 수 있어요. 기간을 줄여 주세요.',
   RANGE_INVALID: '시작 날짜가 끝 날짜보다 늦어요. 기간을 다시 골라 주세요.',
@@ -115,8 +116,13 @@ const errorBody = (status: number, error: string, path: string, errors: FieldErr
   json({ timestamp: new Date().toISOString(), status, error, message, path: `uri=${path}`, errors }, status)
 const badRequest = (path: string, field: string, rejectedValue: unknown, reason: string) =>
   errorBody(400, 'Bad Request', path, [{ field, rejectedValue: rejectedValue ?? null, reason }])
-const conflict = (code: 'VERSION_CONFLICT' | 'DAY_CHANGED', latestVersion: number | null) =>
-  json({ code, message: code === 'DAY_CHANGED' ? MESSAGES.DAY_CHANGED : MESSAGES.CONCURRENT_CHANGE, latestVersion }, 409)
+const CONFLICT_MESSAGES = {
+  VERSION_CONFLICT: MESSAGES.CONCURRENT_CHANGE,
+  DAY_CHANGED: MESSAGES.DAY_CHANGED,
+  DAY_FINISHED: MESSAGES.DAY_FINISHED,
+} as const
+const conflict = (code: keyof typeof CONFLICT_MESSAGES, latestVersion: number | null) =>
+  json({ code, message: CONFLICT_MESSAGES[code], latestVersion }, 409)
 
 const readBody = async (request: Request): Promise<Record<string, unknown> | null> => {
   const body: unknown = await request.text().then(JSON.parse).catch(() => null)
@@ -389,7 +395,9 @@ const saveToday = async (actor: number, zoneId: string, path: string, request: R
   if (body.date !== today) return conflict('DAY_CHANGED', null)
   const existing = openingOn(actor, today)
   const version = existing?.version ?? 0
-  if (body.expectedVersion !== version || existing?.finishedAt) return conflict('VERSION_CONFLICT', version)
+  // D1 `DayOpeningService.save`: 마친 날이면 읽은 version이 맞아도 먼저 DAY_FINISHED(다시 정하기 뒤에만 저장).
+  if (existing?.finishedAt) return conflict('DAY_FINISHED', version)
+  if (body.expectedVersion !== version) return conflict('VERSION_CONFLICT', version)
   const firstTaskId = typeof body.firstTaskId === 'number' ? body.firstTaskId : null
   const checked = validate(actor, items, firstTaskId)
   if (checked.errors.length > 0) return errorBody(400, 'Bad Request', path, checked.errors)

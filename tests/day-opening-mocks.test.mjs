@@ -158,6 +158,13 @@ test('마치면 연속이 오르고 다시 마쳐도 그대로', async () => {
   assert.equal((await api(TODAY + '/finish', 'POST', { date, expectedVersion: 1 })).status, 409)
   const saveFinished = await api(TODAY, 'PUT', { date, expectedVersion: 2, items: [item(1)], firstTaskId: null })
   assert.equal(saveFinished.status, 409, '마친 날은 저장하지 않는다')
+  assert.deepEqual(saveFinished.body, {
+    code: 'DAY_FINISHED',
+    message: '오늘의 하루 열기는 이미 마쳤어요. 다시 정하기를 누른 뒤 고쳐 주세요.',
+    latestVersion: 2,
+  })
+  const staleFinished = await api(TODAY, 'PUT', { date, expectedVersion: 0, items: [item(1)], firstTaskId: null })
+  assert.equal(staleFinished.body.code, 'DAY_FINISHED', '마친 날은 version 대조보다 먼저다')
   const reopen = await api(TODAY + '/reopen', 'POST', { date, expectedVersion: 2 })
   assert.deepEqual(reopen.body, { version: 3 })
   assert.equal((await api(TODAY)).body.opening.finishedAt, null)
