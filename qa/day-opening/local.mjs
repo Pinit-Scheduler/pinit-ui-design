@@ -147,14 +147,33 @@ const recordRequests = (page) =>
 const sent = (page, method, pathname) =>
   page.evaluate(([m, p]) => window.__qaRequests.filter((r) => r.method === m && r.path === p), [method, pathname])
 
-/** 하루 열기로 들어간다(Task 13 전에는 들어가는 단추가 없어 앱 안 이동으로 연다). */
+/**
+ * 하루 열기로 들어간다. 그날 처음 오늘 화면에 오면 저절로 열리고(자동 열기), 그 밖에는 오늘 화면 카드의 단추로 연다.
+ */
 const openFlow = async (page) => {
-  await page.evaluate(() => {
-    window.history.pushState({ usr: { from: 'today' }, key: 'qa', idx: (window.history.state?.idx ?? 0) + 1 }, '', '/app/day-opening')
-    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
-  })
-  await page.waitForURL(/\/app\/day-opening$/)
+  await page.waitForURL(/\/app\/(today|day-opening)$/)
+  if (!page.url().endsWith('/app/day-opening')) {
+    const auto = await page.waitForURL(/\/app\/day-opening$/, { timeout: 2500 }).then(() => true, () => false)
+    if (!auto) {
+      const card = page.locator('.day-opening-card')
+      await card.locator('button.workspace-button--primary, .day-opening-card__review').first().click()
+      await page.waitForURL(/\/app\/day-opening$/)
+    }
+  }
   await heading(page).waitFor()
+}
+
+/** 메뉴로 옮긴다(PC는 사이드바, 폰은 아래 탭). */
+const goTab = async (page, label) => {
+  const links = page.locator('.workspace-sidebar a, .bottom-tab a').filter({ hasText: label })
+  const count = await links.count()
+  for (let i = 0; i < count; i += 1) {
+    if (await links.nth(i).isVisible()) {
+      await links.nth(i).click()
+      return
+    }
+  }
+  throw new Error(`메뉴 ${label}이 보이지 않는다`)
 }
 
 const pressCta = async (page, label) => {
@@ -529,6 +548,245 @@ const sceneStartFirst = async (browser, viewport) => {
   }
 }
 
+const newPage = async (browser, viewport, options = {}) => {
+  const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1, ...options })
+  watch(page, viewport)
+  return page
+}
+const sheet = (page) => page.locator('.day-opening-sheet')
+const todayCard = (page) => page.locator('.day-opening-card')
+
+const sceneAutoOpen = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await step(page, viewport, 'auto-open', async () => {
+    await page.waitForURL(/\/app\/day-opening$/)
+    await expectHeading(page, '오늘 하루를 열어 볼까요?')
+    await button(page, '그만하기').click()
+    await page.waitForURL(/\/app\/today$/)
+    await todayCard(page).getByRole('heading', { name: '하루 열기' }).waitFor()
+    const order = await page.evaluate(() => {
+      const card = document.querySelector('.day-opening-card')
+      const workspace = document.querySelector('.today-workspace')
+      return Boolean(card.compareDocumentPosition(workspace) & Node.DOCUMENT_POSITION_FOLLOWING)
+    })
+    assert.ok(order, '카드는 오늘 화면의 두 패널 앞')
+    await goTab(page, '일정')
+    await page.waitForURL(/\/app\/schedules/)
+    await goTab(page, '오늘')
+    await page.waitForURL(/\/app\/today$/)
+    await todayCard(page).waitFor()
+    await page.waitForTimeout(1500)
+    assert.ok(page.url().endsWith('/app/today'), '같은 날 다시 열리지 않는다')
+  })
+  await page.close()
+}
+
+const sceneAutoOff = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await page.waitForURL(/\/app\/day-opening$/)
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  await step(page, viewport, 'auto-off', async () => {
+    await page.getByRole('button', { name: '설정', exact: true }).first().click()
+    await page.waitForURL(/\/app\/settings$/)
+    const toggle = page.getByRole('button', { name: '아침에 자동으로 열기', exact: true })
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
+    await toggle.click()
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
+    await mock(page, () => {
+      window.__pinitMock.dayOpening.resetToday()
+      localStorage.removeItem('pinit.dayOpening.autoOpenedOn')
+    })
+    await goTab(page, '오늘')
+    await page.waitForURL(/\/app\/today$/)
+    await todayCard(page).getByRole('heading', { name: '하루 열기' }).waitFor()
+    await page.waitForTimeout(1500)
+    assert.ok(page.url().endsWith('/app/today'), '꺼져 있으면 열지 않는다')
+  })
+  await page.close()
+}
+
+const sceneCloseResume = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await recordRequests(page)
+  await openFlow(page)
+  await pressCta(page, '시작하기')
+  await button(page, '건너뛰기').click()
+  await card(page).locator('.day-opening__opt').first().click()
+  await pressCta(page, '확인')
+  await pressCta(page, '계속')
+  await pressCta(page, '3개로 시작')
+  await pressCta(page, '동의하고 계속')
+  await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+  const firstTitle = await card(page).locator('.day-opening__taskline b').textContent()
+  await card(page).locator('button.day-opening__opt').first().click()
+  await pressCta(page, '확인')
+  await pressCta(page, '계속')
+  await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
+  await card(page).locator('button.day-opening__opt').first().waitFor()
+  const chosen = await card(page).locator('button.day-opening__opt').first().textContent()
+  await card(page).locator('button.day-opening__opt').first().click()
+  await pressCta(page, '확인')
+  await mock(page, () => window.__pinitMock.setLatency(1500))
+  await pressCta(page, '계속')
+  await button(page, '그만하기').click()
+  await step(page, viewport, 'close-resume', async () => {
+    await page.waitForURL(/\/app\/today$/)
+    await todayCard(page).getByRole('button', { name: '이어 하기', exact: true }).waitFor({ timeout: 10000 })
+    await mock(page, () => window.__pinitMock.setLatency(0))
+    await page.waitForFunction(() => window.__qaRequests.filter((r) => r.method === 'PUT' && r.path === '/v2/day-openings/today').every((r) => r.done))
+    const puts = await sent(page, 'PUT', '/v2/day-openings/today')
+    assert.equal(puts.length, 3, '고르기·왜·어디까지')
+    assert.ok(puts.every((r) => r.done && r.status === 200), '닫을 때 보내던 저장도 끝났다')
+    await todayCard(page).getByRole('button', { name: '이어 하기', exact: true }).click()
+    await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
+    assert.equal(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle)
+    assert.ok(chosen.length > 0)
+    assert.equal(await page.locator('.day-opening__card[data-phase="in"] .day-opening__opt[aria-pressed="true"]').count(), 1, '저장된 분이 골라져 있다')
+  })
+  await page.close()
+}
+
+const sceneCommitments = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await openFlow(page)
+  await quickFlow(page)
+  const count = await page.locator('.day-opening__plan li').count()
+  await page.waitForTimeout(400)
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  await step(page, viewport, 'commitments', async () => {
+    await todayCard(page).getByRole('heading', { name: '오늘의 다짐' }).waitFor()
+    assert.equal(await todayCard(page).locator('.day-opening-card__rows li').count(), count)
+    const row = todayCard(page).locator('.day-opening-card__rows li').filter({ has: page.getByRole('button', { name: '오늘 몫 끝냈어요' }) }).first()
+    await row.getByRole('button', { name: '오늘 몫 끝냈어요' }).click()
+    await sheet(page).getByText('아침에 정한 조건:', { exact: false }).waitFor()
+    await sheet(page).getByRole('button', { name: '일부만', exact: true }).click()
+    await page.getByText('결과를 남겼어요.').first().waitFor()
+    await todayCard(page).locator('.day-opening-card__outcome--partly').first().waitFor()
+  })
+  await page.close()
+}
+
+const sceneCompleteThreeWays = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await openFlow(page)
+  await quickFlow(page, { picks: ['분기 보고서 초안', '저녁 30분 걷기', '릴리즈 노트 초안 쓰기'] })
+  await page.waitForTimeout(400)
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  const taskCard = (title) => page.locator('.today-workspace__tasks .workspace-task', { hasText: title }).first()
+  const noSheet = async (message) => {
+    await page.waitForTimeout(1200)
+    assert.equal(await sheet(page).count(), 0, message)
+  }
+  await step(page, viewport, 'complete-three-ways', async () => {
+    // ① 오늘 화면의 체크
+    await taskCard('분기 보고서 초안').locator('.workspace-task__check').click()
+    await sheet(page).waitFor()
+    await sheet(page).getByRole('button', { name: '다 됐어요', exact: true }).click()
+    await sheet(page).waitFor({ state: 'detached' })
+    // ② 작업 상세의 완료
+    await taskCard('저녁 30분 걷기').locator('.workspace-task__title').click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: '완료 처리', exact: true }).click()
+    await sheet(page).waitFor()
+    await sheet(page).getByRole('button', { name: '나중에', exact: true }).click()
+    await sheet(page).waitFor({ state: 'detached' })
+    await page.keyboard.press('Escape')
+    await page.waitForURL(/\/app\/today$/)
+    // ③ 연결된 일정의 완료(연결 작업이 함께 완료된다)
+    await page.locator('.schedule-card', { hasText: '릴리즈 노트 초안 쓰기' }).first().getByRole('button', { name: '즉시 완료' }).click()
+    await sheet(page).waitFor()
+    await page.keyboard.press('Escape')
+    await sheet(page).waitFor({ state: 'detached' })
+    // 기록에 없는 할 일
+    await taskCard('온보딩 첫 화면 문구 다듬기').locator('.workspace-task__check').click()
+    await noSheet('기록에 없는 할 일은 묻지 않는다')
+    // ①을 미완료로 돌렸다가 다시 완료: 결과가 있으므로 묻지 않는다
+    await taskCard('분기 보고서 초안').locator('.workspace-task__check').click()
+    await page.waitForTimeout(600)
+    await taskCard('분기 보고서 초안').locator('.workspace-task__check').click()
+    await noSheet('결과가 있는 항목은 묻지 않는다')
+    // ②는 나중에였으므로 다시 완료하면 묻는다
+    await taskCard('저녁 30분 걷기').locator('.workspace-task__check').click()
+    await page.waitForTimeout(600)
+    await taskCard('저녁 30분 걷기').locator('.workspace-task__check').click()
+    await sheet(page).waitFor()
+    await page.keyboard.press('Escape')
+  })
+  await page.close()
+}
+
+const sceneCardFails = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  // 카드의 R1만 실패시킨다(mock은 화면 안의 fetch라 page.route가 닿지 않는다).
+  expected = [/API Error.*status: 500.*\/v2\/day-openings\/today/, /하루 열기를 불러오지 못했어요/]
+  await page.addInitScript(() => {
+    window.__qaFailDayOpening = true
+  })
+  await login(page, {
+    beforeSubmit: async () => {
+      await page.evaluate(() => {
+        const inner = window.fetch
+        window.fetch = (input, init) => {
+          const url = new URL(new Request(input, init).url)
+          if (window.__qaFailDayOpening && url.pathname === '/v2/day-openings/today')
+            return Promise.resolve(new Response(JSON.stringify({ message: '하루 열기를 불러오지 못했어요.' }), { status: 500, headers: { 'Content-Type': 'application/json' } }))
+          return inner(input, init)
+        }
+      })
+    },
+  })
+  await step(page, viewport, 'card-fails', async () => {
+    await page.waitForURL(/\/app\/today$/)
+    await todayCard(page).getByText('하루 열기를 불러오지 못했어요.').waitFor()
+    await page.locator('.today-workspace__tasks').waitFor()
+    await page.locator('.today-workspace__schedules').waitFor()
+    await page.evaluate(() => {
+      window.__qaFailDayOpening = false
+    })
+    await todayCard(page).getByRole('button', { name: '다시 시도', exact: true }).click()
+    await page.waitForURL(/\/app\/(today|day-opening)$/)
+    await page.waitForFunction(() => window.location.pathname === '/app/day-opening' || document.querySelector('.day-opening-card h2'))
+  })
+  await page.close()
+}
+
+const sceneSettings = async (browser, viewport) => {
+  if (viewport !== 'mobile') return
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await openFlow(page)
+  await pressCta(page, '시작하기')
+  await button(page, '건너뛰기').click()
+  await card(page).locator('.day-opening__opt').first().click()
+  await pressCta(page, '확인')
+  await pressCta(page, '계속')
+  await pressCta(page, '3개로 시작')
+  await button(page, 'AI 없이 할게요').click()
+  await band(page).getByText('직접 쓰거나 지난 답에서 골라요').waitFor()
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  await step(page, viewport, 'settings', async () => {
+    await page.getByRole('button', { name: '설정', exact: true }).first().click()
+    await page.waitForURL(/\/app\/settings$/)
+    const card = page.locator('section[aria-label="하루 열기"]')
+    await card.getByText('아침에 자동으로 열기').waitFor()
+    const again = card.getByRole('button', { name: '다시 묻기', exact: true })
+    await again.waitFor()
+    await card.scrollIntoViewIfNeeded()
+  })
+  await page.locator('section[aria-label="하루 열기"]').getByRole('button', { name: '다시 묻기', exact: true }).click()
+  await page.locator('section[aria-label="하루 열기"]').getByText('AI 선택지 다시 묻기').waitFor({ state: 'detached' })
+  await page.close()
+}
+
 const sceneKeyboard = async (browser, viewport) => {
   const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
   watch(page, viewport)
@@ -561,11 +819,18 @@ const watch = (page, viewport) => {
 }
 
 const scenes = {
+  'auto-open': sceneAutoOpen,
+  'auto-off': sceneAutoOff,
   flow: sceneFlow,
   reduced: sceneReduced,
   plan: scenePlan,
   revisit: sceneRevisit,
   'start-first': sceneStartFirst,
+  'close-resume': sceneCloseResume,
+  commitments: sceneCommitments,
+  'complete-three-ways': sceneCompleteThreeWays,
+  'card-fails': sceneCardFails,
+  settings: sceneSettings,
   keyboard: sceneKeyboard,
 }
 

@@ -24,10 +24,11 @@ export const useSuggestions = () => {
   const controller = useRef<AbortController | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // 앞 요청은 끊지 않고 답만 버린다(요청 번호로 가린다). 끊는 것은 8초가 지났을 때뿐이다.
+  // 이미 보낸 요청은 서버가 횟수로 세므로 끊어도 돌려받을 것이 없고, 끊으면 화면이 오류를 남긴다.
   const stop = useCallback(() => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
-    controller.current?.abort()
     controller.current = null
   }, [])
 
@@ -54,17 +55,21 @@ export const useSuggestions = () => {
         abort.abort()
         setState((previous) => timeoutSuggestions(previous, requestId))
       }, SUGGESTION_TIMEOUT_MS)
+      const settle = () => {
+        if (controller.current !== abort) return false
+        if (timer.current) clearTimeout(timer.current)
+        timer.current = null
+        return true
+      }
       requestSuggestions(taskIds, abort.signal).then(
         (response) => {
           if (abort.signal.aborted) return
           remembered.set(key, response)
-          if (timer.current) clearTimeout(timer.current)
-          setState((previous) => receiveSuggestions(previous, requestId, response))
+          if (settle()) setState((previous) => receiveSuggestions(previous, requestId, response))
         },
         () => {
           if (abort.signal.aborted) return
-          if (timer.current) clearTimeout(timer.current)
-          setState((previous) => receiveSuggestions(previous, requestId, NONE))
+          if (settle()) setState((previous) => receiveSuggestions(previous, requestId, NONE))
         },
       )
     },
