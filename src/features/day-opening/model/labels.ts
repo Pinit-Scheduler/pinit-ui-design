@@ -162,8 +162,6 @@ export const LABELS = {
     missesHeader: '지키지 못한 다짐',
     conditionPrefix: '조건: ',
     empty: '이번 주에는 하루 열기 기록이 없어요.',
-    failed: '다짐 회고를 불러오지 못했어요.',
-    retry: '다시 시도',
   },
 } as const
 

@@ -12,7 +12,8 @@ import { SUGGESTION_TIMEOUT_MS } from '../model/labels'
 
 /**
  * 같은 계정·같은 날·같은 고른 목록의 R3 응답. 이어 하기·다시 정하기에서 다시 부르지 않는다(새로 고치면 사라진다).
- * 지난 답(HISTORY)은 그 계정의 기록이므로 계정마다 따로 둔다.
+ * 지난 답(HISTORY)은 그 계정의 기록이므로 계정마다 따로 둔다. 모델에 실제로 보낸 호출(AI)만 기억한다. HISTORY·NONE은 모델을
+ * 부르지 않았으므로(동의 전·한도 초과) 다시 부른다.
  */
 const remembered = new Map<string, SuggestionsResponse>()
 
@@ -68,7 +69,7 @@ export const useSuggestions = () => {
       requestSuggestions(taskIds, abort.signal).then(
         (response) => {
           if (abort.signal.aborted) return
-          remembered.set(key, response)
+          if (response.source === 'AI') remembered.set(key, response)
           if (settle()) setState((previous) => receiveSuggestions(previous, requestId, response))
         },
         () => {

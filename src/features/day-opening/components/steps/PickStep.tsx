@@ -52,7 +52,7 @@ const PickStep = ({ entries, picked, today, preselectedCount, onToggle, onAdd }:
     if (!text) return
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      searchTasks({ spaceId: null, projectId: null, size: 10, params: [['q', text]], signal: controller.signal }).then(
+      searchTasks({ spaceId: null, projectId: null, size: 10, params: [['q', text], ['status', 'OPEN']], signal: controller.signal }).then(
         (page) =>
           setResults({
             query: text,

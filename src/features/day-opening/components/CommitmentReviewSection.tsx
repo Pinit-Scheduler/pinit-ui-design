@@ -1,4 +1,3 @@
-import { StatusPanel } from '@shared/components/common'
 import useRevalidatingQuery from '@shared/hooks/useRevalidatingQuery'
 import { fetchWeeklyReview } from '@features/calibration/api/calibration'
 import type { WeeklyReviewResponse } from '@features/calibration/types/calibration'
@@ -25,28 +24,16 @@ const SEGMENTS = [
 const MISS_LABELS = { PARTLY: LABELS.review.partly, NOT_MET: LABELS.review.notMet } as const
 
 /**
- * 통계 주간 보기의 "다짐 회고"(설계 §8). 주간 리뷰 응답의 `commitments`를 읽는다. 아직 주지 않는 서버면 그리지 않는다.
+ * 통계 주간 보기의 "다짐 회고"(설계 §8). 주간 리뷰 응답의 `commitments`가 있을 때만 그린다. 읽는 중·실패·`commitments` 없음(D5 전 서버)이면
+ * 아무것도 그리지 않는다. 실패는 같은 주소를 읽는 `WeeklyReviewSection`이 보인다.
  */
 const CommitmentReviewSection = ({ weekStart }: { weekStart: string }) => {
   const query = useRevalidatingQuery<WeeklyReviewResponse>(
     'statistics/commitments/' + weekStart,
     () => fetchWeeklyReview(weekStart),
-    { invalidateOn: ['task', 'schedule'], errorMessage: LABELS.review.failed },
+    { invalidateOn: ['task', 'schedule'] },
   )
 
-  if (query.isInitialLoading) return <StatusPanel variant="loading" title={LABELS.review.title} />
-  if (query.error && query.data === undefined)
-    return (
-      <StatusPanel
-        variant="error"
-        title={query.error}
-        action={
-          <button type="button" className="workspace-button" onClick={query.refetch}>
-            {LABELS.review.retry}
-          </button>
-        }
-      />
-    )
   const commitments = query.data?.commitments
   if (!commitments) return null
 
