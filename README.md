@@ -2,7 +2,7 @@
 
 [pinit-fe](https://github.com/Pinit-Scheduler/pinit-fe)와 같은 화면에서 UI를 검토하고 바꿔 보는 비공개 저장소입니다. 화면 코드는 pinit-fe 소스를 그대로 가져온 것이며, 데이터는 브라우저 안의 예시(mock) API로만 동작합니다.
 
-- 기준 FE: `Pinit-Scheduler/pinit-fe` master `a963f03` (2026-11-18)
+- 기준 FE: `Pinit-Scheduler/pinit-fe` master `7cd376a` (2026-11-28)
 
 ## 실행
 
@@ -18,12 +18,12 @@ http://127.0.0.1:4173 을 열고 예시 계정 `demo` / `demo1234`로 로그인�
 FE가 바뀌면 같은 경로의 파일을 FE의 새 커밋으로 다시 가져오고 위 기준 커밋을 바꿉니다.
 
 ```sh
-git -C ../pinit-fe archive <commit> -- src public index.html package.json package-lock.json tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts eslint.config.js .gitignore | tar -x
+git -C ../pinit-fe archive <commit> -- src public tests qa index.html package.json package-lock.json tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts eslint.config.js .gitignore vercel.json | tar -x
 ```
 
 `package.json`의 이름과 `start` 스크립트는 이 저장소 값으로 유지합니다.
 
-가져온 뒤 FE에 없는 `src/` 파일은 지운다(`tar -x`는 지우지 않는다).
+가져온 뒤 FE에 없는 `src/`·`tests/`·`qa/` 파일은 지운다(`tar -x`는 지우지 않는다).
 
 ## 테스트
 
@@ -31,9 +31,8 @@ git -C ../pinit-fe archive <commit> -- src public index.html package.json packag
 npm test
 ```
 
-`npm test`(`node --test`)는 `tests/mind-map-*.test.mjs`로 마인드맵의 순수 모듈(`src/features/mind-map/model/`), API 응답 해석과 저장기, 마인드맵 mock(`src/mocks/mindMap.ts`)을 검사합니다. 브라우저 없이 TypeScript 소스를 그 자리에서 옮겨 읽습니다. FE로 옮길 때는 `tests/`의 파일도 같은 경로로 그대로 옮깁니다.
+`npm test`는 FE의 테스트 전부(`tests/*.test.mjs`)를 돌린다. `tests/`와 `qa/`도 FE와 같은 파일이고, D4에서 그대로 옮긴다.
 
-- `tests/support/`는 FE `tests/support/`의 사본입니다(기준 FE 커밋에서 `git -C ../pinit-fe archive <commit> -- tests/support | tar -x`). 여기서 고치지 않고 FE에서 다시 가져옵니다.
 - `tests/fixtures/mind-map-text-cases.json`은 BE의 글 정리 표(`pinit-monolith` `modules/task/src/test/resources/mind-map/text-normalization-cases.json`)의 사본입니다. 화면과 서버가 같은 표로 글을 정리하는지 봅니다. 표가 바뀌면 BE에서 다시 가져옵니다.
 
 ## 마인드맵 화면 확인

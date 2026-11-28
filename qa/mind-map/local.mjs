@@ -180,8 +180,9 @@ const worldOffset = (page) =>
 /**
  * 누르고 끈 뒤 놓는다. PC는 마우스, 폰은 터치(CDP의 터치 이벤트, Chromium이 pointerType touch로 바꾼다).
  * Playwright의 `page.touchscreen`은 `tap`만 있어 끌기는 CDP로 보낸다. `whileHeld`는 놓기 전에 부른다.
+ * `button`은 PC의 마우스 단추다(화면 이동은 `right`).
  */
-const dragBetween = async (page, viewport, from, to, whileHeld = async () => {}) => {
+const dragBetween = async (page, viewport, from, to, whileHeld = async () => {}, { button = 'left' } = {}) => {
   const steps = 10
   if (viewport === 'mobile') {
     const cdp = await page.context().newCDPSession(page)
@@ -199,11 +200,102 @@ const dragBetween = async (page, viewport, from, to, whileHeld = async () => {})
     return
   }
   await page.mouse.move(from.x, from.y)
-  await page.mouse.down()
+  await page.mouse.down({ button })
   await page.mouse.move(to.x, to.y, { steps })
   await whileHeld()
-  await page.mouse.up()
+  await page.mouse.up({ button })
 }
+
+/**
+ * 마우스로 끄는 동안, 프레임마다 그리기 직전에(requestAnimationFrame) 화면이 마지막 포인터 자리를 따라왔는지 센다.
+ * 포인터 이동은 그 프레임이 그려지기 전에 화면에 반영돼야 한다. 다음 프레임으로 밀리면 상자가 포인터보다 한 박자 늦게 보인다.
+ * - marquee: 범위 상자의 오른쪽 아래 모서리가 포인터에 있고, 고른 가지가 상자와 겹치는 가지와 맞는다.
+ * - pan: 화면(월드)이 포인터가 움직인 만큼 옮겨져 있다.
+ * - ghost: 끄는 가지의 유령 상자가 포인터 자리에 있다.
+ * 돌려주는 값: 포인터가 움직인 뒤의 프레임 수, 그 가운데 늦은 프레임 수(`late`), 고른 가지가 상자와 어긋난 프레임 수(`unpicked`).
+ */
+const dragLag = async (page, mode, button, from, to) => {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down({ button })
+  await page.evaluate(
+    ({ mode, from }) => {
+      const canvas = document.querySelector('.mind-map-canvas')
+      const offset = () => {
+        const m = new DOMMatrix(getComputedStyle(document.querySelector('.mind-map-world')).transform)
+        return { x: m.e, y: m.f }
+      }
+      const watch = { pointer: null, frames: 0, late: 0, unpicked: 0, on: true, start: offset() }
+      window.__mindMapLag = watch
+      const onMove = (event) => {
+        watch.pointer = { x: event.clientX, y: event.clientY }
+      }
+      document.addEventListener('pointermove', onMove, true)
+      watch.stop = () => {
+        watch.on = false
+        document.removeEventListener('pointermove', onMove, true)
+      }
+      const gapOf = (p) => {
+        if (mode === 'pan') {
+          const now = offset()
+          return Math.hypot(now.x - watch.start.x - (p.x - from.x), now.y - watch.start.y - (p.y - from.y))
+        }
+        if (mode === 'ghost') {
+          const ghost = document.querySelector('.mind-map-ghost')
+          const frame = canvas.getBoundingClientRect()
+          return ghost ? Math.hypot(parseFloat(ghost.style.left) - (p.x - frame.left), parseFloat(ghost.style.top) - (p.y - frame.top)) : Infinity
+        }
+        const box = document.querySelector('.mind-map-marquee')?.getBoundingClientRect()
+        return box ? Math.hypot(box.right - p.x, box.bottom - p.y) : Infinity
+      }
+      /** 상자와 겹치는 가지 수의 범위(가장자리 2px은 어느 쪽이든 받는다). */
+      const pickedOk = () => {
+        const box = document.querySelector('.mind-map-marquee')?.getBoundingClientRect()
+        if (!box) return true
+        const hit = (r, pad) => box.left < r.right + pad && r.left - pad < box.right && box.top < r.bottom + pad && r.top - pad < box.bottom
+        const rects = [...canvas.querySelectorAll('.mind-map-node')].map((el) => el.getBoundingClientRect())
+        const least = Math.max(1, rects.filter((r) => hit(r, -2)).length)
+        const most = Math.max(1, rects.filter((r) => hit(r, 2)).length)
+        const picked = canvas.querySelectorAll('.mind-map-node[aria-selected="true"]').length
+        return picked >= least && picked <= most
+      }
+      const tick = () => {
+        if (!watch.on) return
+        if (watch.pointer) {
+          watch.frames += 1
+          if (gapOf(watch.pointer) > 1) watch.late += 1
+          if (mode === 'marquee' && !pickedOk()) watch.unpicked += 1
+        }
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    },
+    { mode, from },
+  )
+  const steps = 40
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps)
+    await page.waitForTimeout(12)
+  }
+  const result = await page.evaluate(() => {
+    const { frames, late, unpicked, stop } = window.__mindMapLag
+    stop()
+    return { frames, late, unpicked }
+  })
+  await page.mouse.up({ button })
+  return result
+}
+
+/** 고른 가지들의 글(화면 차례)과 주 가지의 글. */
+const pickedLabels = (page) =>
+  page.evaluate(() => {
+    const canvas = document.querySelector('.mind-map-canvas')
+    const primary = document.getElementById(canvas.getAttribute('aria-activedescendant'))
+    const label = (el) => el.querySelector('.mind-map-node__label').textContent
+    return {
+      all: [...canvas.querySelectorAll('.mind-map-node[aria-selected="true"]')].map(label),
+      primary: primary ? label(primary) : null,
+    }
+  })
 
 /** 손가락으로 길게 누른다(가지 메뉴). CDP 터치는 Chromium이 pointerType touch로 바꾼다. */
 const longPress = async (page, locator) => {
@@ -802,12 +894,143 @@ const walk = async (page, viewport) => {
     assert.deepEqual(await savedLabels(page), ['저장됨'], '바뀌지 않았는데 저장했다')
   })
 
+  if (viewport === 'desktop')
+    await step(page, viewport, 'multi-select', async () => {
+      const rooms = nodeByText(page, '방마다 포장하기')
+      const boxes = nodeByText(page, '박스와 테이프 사기')
+      const moveDay = nodeByText(page, '이사 당일')
+      const packingLevel = Number(await nodeByText(page, '짐 정리').getAttribute('aria-level'))
+      // 빈 곳에서 두 가지를 덮게 끈다.
+      const a = await rooms.boundingBox()
+      const b = await boxes.boundingBox()
+      const from = { x: Math.min(a.x, b.x) - 10, y: Math.min(a.y, b.y) - 3 }
+      const to = { x: Math.max(a.x + a.width, b.x + b.width) + 6, y: Math.max(a.y + a.height, b.y + b.height) + 2 }
+      const empty = await page.evaluate(({ x, y }) => !document.elementFromPoint(x, y)?.closest('.mind-map-node'), from)
+      assert.ok(empty, '범위 선택을 시작할 곳이 빈 곳이 아니다')
+      const start = await worldOffset(page)
+      await dragBetween(page, viewport, from, to, async () => {
+        await page.locator('.mind-map-marquee').waitFor()
+        await captureHeld(page, viewport, 'multi-select-marquee')
+      })
+      assert.deepEqual(await worldOffset(page), start, '범위 선택이 화면을 옮겼다')
+      assert.deepEqual((await pickedLabels(page)).all.sort(), ['박스와 테이프 사기', '방마다 포장하기'])
+      assert.equal(await canvas(page).getAttribute('aria-multiselectable'), 'true')
+      assert.equal(await page.locator('.mind-map-node.is-primary').count(), 1)
+      // 고른 가지 하나를 끌면 둘 다 옮겨진다.
+      await dragBetween(page, viewport, await center(rooms.locator('.mind-map-node__label')), await center(moveDay), async () => {
+        await page.locator('.mind-map-node.is-drop').filter({ hasText: '이사 당일' }).waitFor()
+        assert.equal(await page.locator('.mind-map-ghost').innerText(), '방마다 포장하기 외 1개')
+        await captureHeld(page, viewport, 'multi-select-drag')
+      })
+      const dayLevel = Number(await moveDay.getAttribute('aria-level'))
+      assert.equal(await rooms.getAttribute('aria-level'), String(dayLevel + 1))
+      assert.equal(await boxes.getAttribute('aria-level'), String(dayLevel + 1))
+      assert.deepEqual((await pickedLabels(page)).all.sort(), ['박스와 테이프 사기', '방마다 포장하기'], '놓은 뒤에도 고른 채다')
+      await waitSaved(page)
+      // 되돌리기 한 번이면 둘 다 제자리다.
+      await button(actionBar(page), '되돌리기').click()
+      assert.equal(await rooms.getAttribute('aria-level'), String(packingLevel + 1))
+      assert.equal(await boxes.getAttribute('aria-level'), String(packingLevel + 1))
+      assert.equal(await rooms.getAttribute('aria-posinset'), '1')
+      assert.equal((await pickedLabels(page)).all.length, 1, '되돌리면 하나만 고른다')
+      await waitSaved(page)
+      // Shift+누르기는 더하고 Esc는 하나로 줄인다.
+      await rooms.locator('.mind-map-node__label').click()
+      await boxes.locator('.mind-map-node__label').click({ modifiers: ['Shift'] })
+      assert.deepEqual(await pickedLabels(page), { all: ['방마다 포장하기', '박스와 테이프 사기'], primary: '박스와 테이프 사기' })
+      // 가지가 없는 곳을 범위로 끌면 고른 것이 주 가지 하나로 줄어든다(`Shift` 없이).
+      const frame = await canvas(page).boundingBox()
+      const blank = { x: frame.x + 24, y: frame.y + 90 }
+      const blankEnd = { x: blank.x + 30, y: blank.y + 20 }
+      const blankOk = await page.evaluate((points) => points.every(({ x, y }) => !document.elementFromPoint(x, y)?.closest('.mind-map-node')), [blank, blankEnd])
+      assert.ok(blankOk, '빈 범위가 가지에 닿는다')
+      await dragBetween(page, viewport, blank, blankEnd)
+      assert.deepEqual(await pickedLabels(page), { all: ['박스와 테이프 사기'], primary: '박스와 테이프 사기' }, '빈 범위가 고른 것을 비우지 않았다')
+      // 다시 그리기가 포인터를 따라오지 못할 때(포인터 이동이 한 작업 안에 몰릴 때)에도 고른 가지는 마지막 상자를 따른다.
+      // 넓게 끌었다가 주 가지만 덮게 되돌리면 주 가지 하나만 남아야 한다(한 박자 늦게 남으면 안 된다).
+      await rooms.locator('.mind-map-node__label').click()
+      const r = await rooms.boundingBox()
+      const lagStart = { x: r.x - 8, y: r.y - 3 }
+      const narrow = { x: r.x + 20, y: r.y + r.height - 2 }
+      const wide = { x: frame.x + frame.width - 30, y: frame.y + frame.height - 140 }
+      assert.ok(await page.evaluate(({ x, y }) => !document.elementFromPoint(x, y)?.closest('.mind-map-node'), lagStart), '범위 선택을 시작할 곳이 빈 곳이 아니다')
+      await page.mouse.move(lagStart.x, lagStart.y)
+      await page.mouse.down()
+      await page.evaluate(({ start, wide, narrow }) => {
+        const canvas = document.querySelector('.mind-map-canvas')
+        const move = (x, y) =>
+          canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, buttons: 1 }))
+        for (let i = 1; i <= 10; i++) move(start.x + ((wide.x - start.x) * i) / 10, start.y + ((wide.y - start.y) * i) / 10)
+        for (let i = 1; i <= 10; i++) move(wide.x + ((narrow.x - wide.x) * i) / 10, wide.y + ((narrow.y - wide.y) * i) / 10)
+      }, { start: lagStart, wide, narrow })
+      await page.waitForTimeout(100)
+      const lagging = await pickedLabels(page)
+      await page.mouse.up()
+      assert.deepEqual(lagging, { all: ['방마다 포장하기'], primary: '방마다 포장하기' }, '고른 가지가 상자보다 한 박자 늦다')
+      await boxes.locator('.mind-map-node__label').click()
+      await rooms.locator('.mind-map-node__label').click({ modifiers: ['Shift'] })
+      assert.equal((await pickedLabels(page)).all.length, 2)
+      await page.keyboard.press('Escape')
+      assert.deepEqual(await pickedLabels(page), { all: ['방마다 포장하기'], primary: '방마다 포장하기' }, 'Esc는 주 가지(마지막으로 더한 가지)만 남긴다')
+      // 가지 위에서 오른쪽 단추로 끌면 화면 이동이고 메뉴는 열리지 않는다.
+      const before = await worldOffset(page)
+      const at = await center(rooms.locator('.mind-map-node__label'))
+      await dragBetween(page, viewport, at, { x: at.x + 60, y: at.y + 40 }, undefined, { button: 'right' })
+      const after = await worldOffset(page)
+      assert.ok(Math.abs(after.x - before.x - 60) <= 1 && Math.abs(after.y - before.y - 40) <= 1, JSON.stringify({ before, after }))
+      assert.equal(await page.locator('.mind-map-menu').count(), 0, '끈 오른쪽 단추가 메뉴를 열었다')
+      // Windows는 뗀 뒤에 뗀 자리로 contextmenu를 보낸다. 캔버스 밖(단추 줄)에서 떼도 브라우저 메뉴가 뜨지 않아야 하고,
+      // 다른 곳을 누른 뒤의 contextmenu는 막지 않는다.
+      const late = () =>
+        page.evaluate(() => {
+          const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+          document.querySelector('[role="toolbar"]').dispatchEvent(event)
+          return event.defaultPrevented
+        })
+      assert.equal(await late(), true, '오른쪽 단추로 끈 뒤 캔버스 밖의 contextmenu를 막지 않았다')
+      await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
+      assert.equal(await late(), false, '다른 곳을 누른 뒤에도 contextmenu를 막는다')
+      // 끌지 않은 오른쪽 단추는 메뉴를 하나 연다.
+      await rooms.locator('.mind-map-node__label').click({ button: 'right' })
+      await page.locator('.mind-map-menu').waitFor()
+      assert.equal(await page.locator('.mind-map-menu').count(), 1)
+      await page.keyboard.press('Escape')
+      await page.locator('.mind-map-menu').waitFor({ state: 'detached' })
+      // 다음 단계를 위해 화면을 제자리로 돌린다(배율은 그대로 100%).
+      await dragBetween(page, viewport, { x: at.x + 60, y: at.y + 40 }, at, undefined, { button: 'right' })
+      assert.deepEqual(await worldOffset(page), before)
+    })
+
+  if (viewport === 'desktop')
+    await step(page, viewport, 'drag-latency', async () => {
+      // 끄는 동안 화면은 포인터와 같은 프레임에 그려진다(한 박자 늦지 않는다).
+      const frame = await canvas(page).boundingBox()
+      const blank = { x: frame.x + 24, y: frame.y + 90 }
+      const far = { x: frame.x + frame.width - 60, y: frame.y + frame.height - 150 }
+      assert.ok(await page.evaluate(({ x, y }) => !document.elementFromPoint(x, y)?.closest('.mind-map-node'), blank), '빈 곳이 아니다')
+      const marquee = await dragLag(page, 'marquee', 'left', blank, far)
+      assert.ok(marquee.frames >= 20, JSON.stringify(marquee))
+      assert.equal(marquee.late, 0, `범위 상자가 포인터보다 늦게 그려진 프레임: ${JSON.stringify(marquee)}`)
+      assert.equal(marquee.unpicked, 0, `고른 가지가 상자와 어긋난 프레임: ${JSON.stringify(marquee)}`)
+      await page.keyboard.press('Escape')
+      const pan = await dragLag(page, 'pan', 'right', blank, { x: blank.x + 200, y: blank.y + 120 })
+      assert.ok(pan.frames >= 20, JSON.stringify(pan))
+      assert.equal(pan.late, 0, `화면 이동이 포인터보다 늦게 그려진 프레임: ${JSON.stringify(pan)}`)
+      await dragBetween(page, viewport, { x: blank.x + 200, y: blank.y + 120 }, blank, undefined, { button: 'right' })
+      // 가지를 끄는 유령 상자도 같다. 빈 곳에 놓아 아무것도 옮기지 않는다.
+      const leaf = await center(nodeByText(page, '이사 짐 목록').locator('.mind-map-node__label'))
+      const ghost = await dragLag(page, 'ghost', 'left', leaf, { x: blank.x + 40, y: blank.y + 10 })
+      assert.ok(ghost.frames >= 20, JSON.stringify(ghost))
+      assert.ok(ghost.late <= 1, `끄는 가지의 유령 상자가 포인터보다 늦게 그려진 프레임: ${JSON.stringify(ghost)}`)
+      await waitSaved(page)
+    })
+
   await step(
     page,
     viewport,
     'pan-zoom',
     async () => {
-      // 빈 곳을 끌면 화면이 같은 만큼 움직인다.
+      // 빈 곳을 끌면 화면이 같은 만큼 움직인다. PC는 오른쪽 단추로 끈다(왼쪽은 범위 선택).
       const frame = await canvas(page).boundingBox()
       const from = { x: frame.x + 24, y: frame.y + 90 }
       const empty = await page.evaluate(({ x, y }) => {
@@ -816,7 +1039,18 @@ const walk = async (page, viewport) => {
       }, from)
       assert.ok(empty, '빈 곳이 아니다')
       const start = await worldOffset(page)
-      await dragBetween(page, viewport, from, { x: from.x + 60, y: from.y + 40 })
+      if (viewport === 'desktop') {
+        // 왼쪽 단추로 빈 곳을 끌면 화면은 그대로이고 사각형을 그린다.
+        await dragBetween(page, viewport, from, { x: from.x + 60, y: from.y + 40 }, async () => {
+          await page.locator('.mind-map-marquee').waitFor()
+        })
+        assert.deepEqual(await worldOffset(page), start, '왼쪽 끌기가 화면을 옮겼다')
+        assert.equal(await page.locator('.mind-map-marquee').count(), 0)
+      }
+      await dragBetween(page, viewport, from, { x: from.x + 60, y: from.y + 40 }, undefined, {
+        button: viewport === 'desktop' ? 'right' : 'left',
+      })
+      assert.equal(await page.locator('.mind-map-menu').count(), 0, '끈 오른쪽 단추가 메뉴를 열었다')
       const moved = await worldOffset(page)
       assert.ok(Math.abs(moved.x - start.x - 60) <= 1 && Math.abs(moved.y - start.y - 40) <= 1, JSON.stringify({ start, moved }))
       // + 두 번이면 1.2 × 1.2배(PC 100% → 144%, 폰 85% → 122%).
