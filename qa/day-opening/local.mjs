@@ -787,6 +787,62 @@ const sceneSettings = async (browser, viewport) => {
   await page.close()
 }
 
+const readReview = (page) =>
+  page.locator('.commitment-review').evaluate((node) => ({
+    stats: [...node.querySelectorAll('.commitment-review__stats li')].map((li) => li.textContent),
+    segments: [...node.querySelectorAll('.commitment-review__segment')].map((el) => el.getAttribute('aria-label')),
+    misses: [...node.querySelectorAll('.commitment-review__misses li')].map((li) => li.textContent),
+  }))
+
+const sceneReview = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await page.waitForURL(/\/app\/day-opening$/)
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  await goTab(page, '통계')
+  await page.waitForURL(/\/app\/statistics/)
+  await step(page, viewport, 'review', async () => {
+    const section = page.locator('.commitment-review')
+    await section.getByRole('heading', { name: '다짐 회고' }).waitFor()
+    await section.scrollIntoViewIfNeeded()
+    const review = await readReview(page)
+    assert.equal(review.stats.length, 3)
+    const items = Number(/다짐한 일 (\d+)개/.exec(review.stats[2])[1])
+    const sum = review.segments.reduce((total, label) => total + Number(/(\d+)개$/.exec(label)[1]), 0)
+    assert.equal(sum, items, '막대 칸의 합이 다짐한 일')
+    assert.ok(review.misses.length > 0 && review.misses[0].includes('조건:'), '지키지 못한 다짐에 조건')
+    const before = JSON.stringify(review)
+    await page.getByRole('button', { name: '지난 주로 이동' }).click()
+    await page.waitForFunction(
+      (previous) => {
+        const node = document.querySelector('.commitment-review')
+        if (!node) return false
+        const now = JSON.stringify({
+          stats: [...node.querySelectorAll('.commitment-review__stats li')].map((li) => li.textContent),
+          segments: [...node.querySelectorAll('.commitment-review__segment')].map((el) => el.getAttribute('aria-label')),
+          misses: [...node.querySelectorAll('.commitment-review__misses li')].map((li) => li.textContent),
+        })
+        return now !== previous
+      },
+      before,
+    )
+    await page.locator('.commitment-review').scrollIntoViewIfNeeded()
+  })
+  await page.close()
+  // mock의 진행 중인 일정(1번)은 demo의 것이라, pinit 계정에서는 미니 플레이어가 그 일정을 읽다 404를 받는다(기존 mock 동작).
+  expected = [/API Error.*status: 404.*\/v2\/workspace\/schedules\/1\b/, /^Failed to load active schedule/]
+  const other = await newPage(browser, viewport)
+  await login(other, { username: 'pinit', password: 'pinit' })
+  await goTab(other, '통계')
+  await other.waitForURL(/\/app\/statistics/)
+  await step(other, viewport, 'review-empty', async () => {
+    await other.locator('.commitment-review').getByText('이번 주에는 하루 열기 기록이 없어요.').waitFor()
+    await other.locator('.commitment-review').scrollIntoViewIfNeeded()
+  })
+  await other.close()
+}
+
 const sceneKeyboard = async (browser, viewport) => {
   const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
   watch(page, viewport)
@@ -831,6 +887,7 @@ const scenes = {
   'complete-three-ways': sceneCompleteThreeWays,
   'card-fails': sceneCardFails,
   settings: sceneSettings,
+  review: sceneReview,
   keyboard: sceneKeyboard,
 }
 
