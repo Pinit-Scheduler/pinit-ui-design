@@ -103,7 +103,7 @@ const CompletionCheckHost = () => {
     <Modal
       sheet
       closing={presence.closing}
-      backdropClassName="confirm-dialog__backdrop"
+      backdropClassName="confirm-dialog__backdrop day-opening-sheet__backdrop"
       className="confirm-dialog day-opening-sheet"
       labelledBy={titleId}
       onClose={close}

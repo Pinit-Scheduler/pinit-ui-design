@@ -174,3 +174,16 @@
   font-size: 14px;
   cursor: pointer;
 }
+@media (max-width: 899px) {
+  /* 폰에서는 아래에서 올라오는 시트(Modal의 sheet 움직임)로 화면 아래에 붙인다. */
+  .day-opening-sheet__backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .day-opening-sheet__backdrop .day-opening-sheet {
+    width: 100%;
+    max-height: 85vh;
+    border-radius: 20px 20px 0 0;
+    padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  }
+}

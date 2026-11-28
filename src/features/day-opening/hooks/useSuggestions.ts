@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { currentAccountScope } from '@shared/hooks/useRevalidatingQuery'
 import { requestSuggestions, type SuggestionsResponse } from '../api/dayOpeningApi'
 import {
   receiveSuggestions,
@@ -9,7 +10,10 @@ import {
 } from '../model/answers'
 import { SUGGESTION_TIMEOUT_MS } from '../model/labels'
 
-/** 같은 날·같은 고른 목록의 R3 응답. 이어 하기·다시 정하기에서 다시 부르지 않는다(새로 고치면 사라진다). */
+/**
+ * 같은 계정·같은 날·같은 고른 목록의 R3 응답. 이어 하기·다시 정하기에서 다시 부르지 않는다(새로 고치면 사라진다).
+ * 지난 답(HISTORY)은 그 계정의 기록이므로 계정마다 따로 둔다.
+ */
 const remembered = new Map<string, SuggestionsResponse>()
 
 const NONE: SuggestionsResponse = { source: 'NONE', items: [] }
@@ -38,7 +42,7 @@ export const useSuggestions = () => {
     (date: string, taskIds: number[]) => {
       stop()
       const requestId = ++sequence.current
-      const key = suggestionsKey(date, taskIds)
+      const key = `${currentAccountScope()}|${suggestionsKey(date, taskIds)}`
       const known = remembered.get(key)
       if (known) {
         setState({ status: 'ready', requestId, response: known })

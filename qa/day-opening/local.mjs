@@ -665,6 +665,15 @@ const sceneCommitments = async (browser, viewport) => {
     const row = todayCard(page).locator('.day-opening-card__rows li').filter({ has: page.getByRole('button', { name: '오늘 몫 끝냈어요' }) }).first()
     await row.getByRole('button', { name: '오늘 몫 끝냈어요' }).click()
     await sheet(page).getByText('아침에 정한 조건:', { exact: false }).waitFor()
+  })
+  await step(page, viewport, 'completion-sheet', async () => {
+    await sheet(page).getByRole('button', { name: '일부만', exact: true }).waitFor()
+    if (viewport === 'mobile') {
+      const box = await sheet(page).boundingBox()
+      assert.ok(Math.abs(box.y + box.height - viewports.mobile.height) <= 1, '폰에서는 화면 아래에 붙는다')
+    }
+  })
+  await step(page, viewport, 'commitments-saved', async () => {
     await sheet(page).getByRole('button', { name: '일부만', exact: true }).click()
     await page.getByText('결과를 남겼어요.').first().waitFor()
     await todayCard(page).locator('.day-opening-card__outcome--partly').first().waitFor()
