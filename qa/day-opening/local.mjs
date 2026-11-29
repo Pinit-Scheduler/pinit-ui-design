@@ -1312,11 +1312,21 @@ const sceneBack = async (browser, viewport) => {
   await pressCta(page, '확인')
   await pressCta(page, '계속')
   await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
-  const minutes = await pressedChip(page)
+  // 들어올 때 골라져 있던 칩과 다른 칩을 골라 저장해야, 돌아왔을 때 기본값이 아닌 저장된 분인지 가릴 수 있다.
+  const preset = await pressedChip(page)
+  const other = card(page).locator('.day-opening__opt--chip[aria-pressed="false"]').first()
+  const minutes = (await other.textContent()).trim()
+  assert.notEqual(minutes, preset, `기본 칩(${preset})과 다른 칩`)
+  await other.click()
+  assert.equal(await pressedChip(page), minutes)
   await pressCta(page, '확인')
+  // 시간 보정 줄이 뜨면 고른 값을 지키는 '그대로'.
   const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
   if (await keep.count()) await keep.click()
   await pressCta(page, '계속')
+  await page.waitForFunction(() => window.__qaRequests.filter((r) => r.method === 'PUT' && r.path === '/v2/day-openings/today').every((r) => r.done))
+  const savedItems = JSON.parse((await sent(page, 'PUT', '/v2/day-openings/today')).at(-1).body).items
+  assert.equal(savedItems[0].plannedMinutes, minutesFrom(minutes), '첫 일에 고른 분을 저장했다')
   await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
   assert.notEqual(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle, '둘째 일의 왜')
   await step(page, viewport, 'back', async () => {
@@ -1330,7 +1340,7 @@ const sceneBack = async (browser, viewport) => {
     await backButton(page).click()
     await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
     assert.equal(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle, '첫째 일의 얼마나')
-    assert.equal(await pressedChip(page), minutes, '저장된 분이 골라져 있다')
+    assert.equal(await pressedChip(page), minutes, `저장된 분(${minutes})이 골라져 있다(기본 ${preset} 아님)`)
     assert.ok((await progressValue(page)) < before, `막대가 줄어든다(${before} → ${await progressValue(page)})`)
     await backButton(page).click()
     await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
