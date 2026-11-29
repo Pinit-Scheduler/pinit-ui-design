@@ -366,6 +366,7 @@
   border-color: var(--c-orange-600);
   background: var(--workspace-surface);
 }
+.day-opening__opt.is-wrong[aria-pressed='true'] .day-opening__mark,
 .day-opening__opt.is-wrong .day-opening__mark {
   border-color: var(--c-orange-600);
   background: transparent;

@@ -233,6 +233,11 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
       assert.equal(title, '정답은 이거예요')
       assert.equal(await card(page).locator('.day-opening__opt.is-right').count(), 1)
       assert.equal(await card(page).locator('.day-opening__opt.is-wrong').count(), 1)
+      await page.waitForFunction(
+        () => getComputedStyle(document.querySelector('.day-opening__opt.is-wrong .day-opening__mark')).backgroundColor === 'rgba(0, 0, 0, 0)',
+        null,
+        { timeout: 2000 },
+      )
     }
     assert.equal(await choices.nth(0).isDisabled(), true, '다시 누를 수 없다')
   })

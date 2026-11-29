@@ -101,4 +101,6 @@ test('부품 CSS에 눌리는 두꺼운 단추와 흔들림이 없다', () => {
   const chip = css.slice(css.indexOf(".day-opening__opt--chip[aria-pressed='true']"))
   assert.ok(chip.split('}')[0].includes("[aria-pressed='true']:disabled"))
   assert.ok(chip.split('}')[0].includes('color: var(--workspace-blue)'))
+  const wrong = css.slice(css.indexOf(".day-opening__opt.is-wrong[aria-pressed='true'] .day-opening__mark"))
+  assert.ok(wrong.split('}')[0].includes('background: transparent'))
 })
