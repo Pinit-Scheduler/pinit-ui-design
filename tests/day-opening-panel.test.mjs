@@ -190,6 +190,8 @@ test('판은 지금 줄·넘침·접힘을 그린다', () => {
   const out = drawPanel(view)
   assert.equal(out.match(/<li class="day-opening-panel__row/g).length, 2)
   assert.equal(out.match(/day-opening-panel__row is-now/g).length, 1)
+  assert.equal(out.match(/aria-current="step"/g).length, 1, '지금 묻는 줄만 aria-current')
+  assert.match(out, /<li class="day-opening-panel__row is-now" aria-current="step">/)
   assert.ok(out.includes('· 2개 · 1시간 30분'))
   assert.ok(out.includes('aria-label="오늘 계획"'))
   assert.ok(out.includes('aria-expanded="true"') && out.includes('접기'))
