@@ -236,6 +236,101 @@ export const applyBudgetChoice = (
   return { flow, draft }
 }
 
+/** 오늘 가능한가의 한 줄. `minutes`는 고른 분, `deferred`는 켜졌는지, `locked`는 마지막 한 줄이라 켤 수 없는지. */
+export type BudgetRow = { taskId: number; title: string; minutes: number; deferred: boolean; locked: boolean }
+
+/** 지금 미룬 항목의 taskId(초안 차례). */
+export const deferredIds = (draft: Draft): number[] => draft.items.filter((item) => item.deferred).map((item) => item.taskId)
+
+/** 초안 차례의 줄. 켜지지 않은 줄이 이 줄 하나뿐이면 `locked`. */
+export const budgetRows = (draft: Draft, deferIds: readonly number[]): BudgetRow[] => {
+  const on = new Set(deferIds)
+  const off = draft.items.filter((item) => !on.has(item.taskId))
+  return draft.items.map((item) => ({
+    taskId: item.taskId,
+    title: item.title,
+    minutes: minutesOf(item),
+    deferred: on.has(item.taskId),
+    locked: !on.has(item.taskId) && off.length === 1,
+  }))
+}
+
+/** 줄을 켜거나 끈다. 마지막 한 줄은 켤 수 없다. 초안 차례의 새 배열. */
+export const toggleDefer = (draft: Draft, deferIds: readonly number[], taskId: number): number[] => {
+  const on = new Set(deferIds)
+  const row = budgetRows(draft, deferIds).find((candidate) => candidate.taskId === taskId)
+  if (row && !row.locked) {
+    if (on.has(taskId)) on.delete(taskId)
+    else on.add(taskId)
+  }
+  return draft.items.filter((item) => on.has(item.taskId)).map((item) => item.taskId)
+}
+
+/** 켠 줄이 지금 미룬 항목과 다른가(집합 비교). */
+export const deferChanged = (draft: Draft, deferIds: readonly number[]): boolean => {
+  const now = deferredIds(draft)
+  const next = new Set(deferIds)
+  return now.length !== next.size || now.some((taskId) => !next.has(taskId))
+}
+
+/** `deferIds`를 미룬 것으로 보고 센 오늘 가능한가. */
+export const budgetWith = (draft: Draft, deferIds: readonly number[], remaining: number): Budget => {
+  const on = new Set(deferIds)
+  return budgetOf({ ...draft, items: draft.items.map((item) => ({ ...item, deferred: on.has(item.taskId) })) }, remaining)
+}
+
+/** 목록은 넘치거나 오늘 미룬 일이 있을 때 보인다. */
+export const showBudgetList = (draft: Draft, remaining: number): boolean =>
+  !budgetOf(draft, remaining).fits || deferredIds(draft).length > 0
+
+/**
+ * 켠 줄을 미룬 일로 바꾼다. `at`은 그대로 두고(띠의 계속이 넘긴다), 새로 미룬 일의 남은 단계를 지우고,
+ * 다시 넣은 일의 빈 답 단계와 오늘 가능한가를 뒤에 끼운다. 다시 넘쳐도 오늘 가능한가를 끼우지 않는다.
+ */
+export const applyDeferrals = (
+  flow: Flow,
+  draft: Draft,
+  deferIds: readonly number[],
+): { flow: Flow; draft: Draft } => {
+  const on = new Set(deferIds)
+  const items = draft.items.map((item) => (item.deferred === on.has(item.taskId) ? item : { ...item, deferred: on.has(item.taskId) }))
+  const newlyDeferred = new Set(draft.items.filter((item) => !item.deferred && on.has(item.taskId)).map((item) => item.taskId))
+  const readded = draft.items.filter((item) => item.deferred && !on.has(item.taskId))
+  const firstTaskId = draft.firstTaskId !== null && on.has(draft.firstTaskId) ? null : draft.firstTaskId
+  const next: Draft = { items, firstTaskId }
+  const kept = flow.steps.filter(
+    (step, index) => index <= flow.at || !('taskId' in step) || !newlyDeferred.has(step.taskId),
+  )
+  const inserted: Step[] = []
+  for (const item of readded) {
+    if (item.impact === null) inserted.push({ kind: 'why', taskId: item.taskId })
+    if (item.doneCondition === null) inserted.push({ kind: 'done', taskId: item.taskId })
+    if (item.plannedMinutes === null) inserted.push({ kind: 'time', taskId: item.taskId })
+  }
+  const pruned: Flow = { ...flow, steps: kept }
+  const steps = inserted.length > 0 ? insertAfter(pruned, [...inserted, { kind: 'budget' }]) : kept
+  return { flow: withProgress({ ...flow, steps }), draft: next }
+}
+
+/**
+ * 줄이기: 켜 둔 미루기를 먼저 넣고, 그 일의 done·time·budget을 지금 단계 뒤에 끼워 바로 done으로 간다.
+ * 줄이려는 일이 켜져 있으면 미루기만 적용한다.
+ */
+export const applyShrink = (
+  flow: Flow,
+  draft: Draft,
+  deferIds: readonly number[],
+  taskId: number,
+): { flow: Flow; draft: Draft } => {
+  const deferred = applyDeferrals(flow, draft, deferIds)
+  if (deferIds.includes(taskId)) return deferred
+  const steps = insertAfter(deferred.flow, [{ kind: 'done', taskId }, { kind: 'time', taskId }, { kind: 'budget' }])
+  return {
+    flow: withProgress({ ...deferred.flow, steps, at: deferred.flow.at + 1 }),
+    draft: deferred.draft,
+  }
+}
+
 const pickedFlow = (draft: Draft, ctx: FlowContext): Flow =>
   afterPick(
     { steps: [{ kind: 'pick' }], at: 0, shownProgress: 0, picked: false, preselectedCount: ctx.preselectedCount },

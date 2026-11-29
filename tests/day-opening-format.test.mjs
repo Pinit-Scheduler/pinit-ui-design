@@ -36,10 +36,20 @@ test('날짜 머리', () => {
 
 test('조사는 받침에 맞춘다', () => {
   assert.equal(labels.timeBand(90), '1시간 30분으로 잡았어요')
-  assert.equal(labels.budgetOverLead(30), '30분이 넘쳐요. 어떻게 할까요?')
+  assert.equal(labels.budgetOverLead(30), '30분이 넘쳐요. 내일로 미룰 일을 눌러 고르세요.')
   assert.ok(labels.deferBand(150).endsWith('이제 2시간 30분이에요.'))
   assert.deepEqual(plain(labels.calibrationChips(110, 90, 1.2)), ['1시간 50분으로 늘리기', '1시간 30분 그대로'])
   assert.equal(labels.calibrationChips(60, 75, 0.8)[0], '1시간으로 줄이기')
+})
+
+test('미루기 고르기 문구', () => {
+  assert.equal(labels.deferCta(2), '2개 내일로 미루기')
+  assert.ok(labels.deferOverBand(120, 30).includes('이제 2시간, 아직 30분이 넘쳐요'))
+  assert.equal(labels.LABELS.topBar.back, '이전 단계')
+  assert.equal(labels.LABELS.budget.deferredTag, '내일로')
+  assert.equal(labels.LABELS.budget.shrinkRow, '줄이기')
+  assert.equal(labels.LABELS.budget.fitsDeferredLead, '미룬 일을 다시 넣으려면 눌러서 끄세요.')
+  assert.equal(labels.LABELS.budget.undeferTitle, '오늘 목록에 다시 넣었어요')
 })
 
 test('보정 문장', () => {
