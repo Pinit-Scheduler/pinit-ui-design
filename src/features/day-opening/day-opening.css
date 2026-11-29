@@ -278,13 +278,30 @@
 }
 .day-opening__taskline {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--c-slate-200);
   border-radius: 10px;
   background: var(--workspace-surface);
+}
+.day-opening__taskline-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--workspace-blue);
+}
+.day-opening__taskline-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: center;
+}
+.day-opening__taskline-meta {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--workspace-muted);
 }
 .day-opening__empty,
 .day-opening__sends {
@@ -663,8 +680,8 @@
   font-weight: 600;
 }
 .day-opening .day-opening__foot-actions .day-opening__cta:disabled {
-  border-color: var(--c-slate-200);
-  background: var(--c-slate-100);
+  border-color: var(--workspace-line);
+  background: color-mix(in srgb, var(--workspace-line) 55%, var(--workspace-surface));
   color: var(--workspace-muted);
   cursor: default;
 }
@@ -687,7 +704,6 @@
 }
 .day-opening__summary {
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
 }
 .day-opening__reopen {
   align-self: flex-start;

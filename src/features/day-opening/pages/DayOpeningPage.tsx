@@ -251,6 +251,7 @@ const DayOpeningPage = () => {
             field={step.kind === 'why' ? 'impact' : 'doneCondition'}
             title={item.title}
             deadlineDate={item.deadlineDate}
+            position={activeItems(session.draft).findIndex((entry) => entry.taskId === item.taskId) + 1}
             today={today.date}
             view={flow.optionsView}
             chosen={selection.choice}
@@ -267,6 +268,7 @@ const DayOpeningPage = () => {
           <TimeStep
             title={item.title}
             deadlineDate={item.deadlineDate}
+            position={activeItems(session.draft).findIndex((entry) => entry.taskId === item.taskId) + 1}
             today={today.date}
             chips={flow.timeChips}
             chosen={selection.minutes ?? item.defaultMinutes}
@@ -298,8 +300,7 @@ const DayOpeningPage = () => {
       case 'finish':
         return (
           <FinishStep
-            draft={session.draft}
-            streak={streakShown}
+            streak={streakTarget}
             onReopen={finish.status === 'done' && !finish.celebrate ? () => void flow.reopen() : null}
             reopenBusy={flow.busy}
           />

@@ -354,3 +354,18 @@
     animation: none;
   }
 }
+
+:root[data-theme='dark'] .day-opening-panel__shadow {
+  background: rgb(0 0 0 / .6);
+}
+:root[data-theme='dark'] .day-opening-panel__pin-icon {
+  filter: drop-shadow(0 3px 3px rgb(0 0 0 / .6));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .day-opening-panel__shadow {
+    background: rgb(0 0 0 / .6);
+  }
+  :root:not([data-theme='light']) .day-opening-panel__pin-icon {
+    filter: drop-shadow(0 3px 3px rgb(0 0 0 / .6));
+  }
+}

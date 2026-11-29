@@ -107,6 +107,7 @@ export const LABELS = {
     title: '가장 먼저 손댈 일은 무엇인가요?',
   },
   finish: {
+    kicker: '하루를 열었어요',
     title: '오늘은 이거 해 봐요!',
     donePrefix: '끝: ',
     deferredHeader: '내일로 미룬 일',
@@ -209,6 +210,10 @@ export const calibrationChips = (adjusted: number, chosen: number, factor: numbe
 
 export const finishSummary = (count: number, total: number, streak: number): string =>
   `${count}개 · ${formatMinutes(total)} · 연속 ${streak}일`
+
+export const taskOrdinal = (n: number): string => `${n}번째 할 일`
+
+export const finishLead = (streak: number): string => `연속 ${streak}일째예요. 계획은 오늘 화면 위쪽 카드에 그대로 남아요.`
 
 export const stepCount = (n: number, m: number): string => `${n} / ${m}`
 
