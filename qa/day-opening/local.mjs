@@ -17,6 +17,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const output = process.env.QA_SCREENSHOT_DIR ?? fileURLToPath(new URL('./screenshots/', import.meta.url))
 const viewports = {
   desktop: { width: 1280, height: 860 },
+  tablet: { width: 768, height: 1024 },
   mobile: { width: 390, height: 800 },
 }
 const only = process.env.QA_VIEWPORT
@@ -77,7 +78,132 @@ const cta = (page) => page.locator('.day-opening__cta')
 const heading = (page) => page.locator('.day-opening__card[data-phase="in"] h1')
 const band = (page) => page.locator('.day-opening__band')
 const card = (page) => page.locator('.day-opening__card[data-phase="in"]')
+const panel = (page) => page.locator('.day-opening-panel')
+const panelRows = (page) => page.locator('.day-opening-panel__row')
 const progressValue = (page) => page.locator('.day-opening__progress').getAttribute('aria-valuenow').then(Number)
+
+/** 세 폭의 배치. `at: 'time'`이면 시간 칩 여섯의 줄 나눔도 본다. */
+const assertLayout = async (page, viewport, { at }) => {
+  const size = viewports[viewport]
+  const m = await page.evaluate(() => {
+    const rect = (selector) => {
+      const el = document.querySelector(selector)
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }
+    }
+    const visible = (selector) => {
+      const el = document.querySelector(selector)
+      return Boolean(el) && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().height > 0
+    }
+    const panelEl = document.querySelector('.day-opening-panel')
+    const body = document.querySelector('.day-opening__body')
+    const bodyStyle = getComputedStyle(body)
+    const toggle = document.querySelector('.day-opening-panel__toggle')
+    return {
+      panel: rect('.day-opening-panel'),
+      panelStyle: { position: getComputedStyle(panelEl.closest('.day-opening__aside')).position, top: getComputedStyle(panelEl.closest('.day-opening__aside')).top },
+      main: rect('.day-opening__main'),
+      card: rect('.day-opening__card[data-phase="in"]'),
+      foot: rect('.day-opening__foot'),
+      footPosition: getComputedStyle(document.querySelector('.day-opening__foot')).position,
+      cta: rect('.day-opening__foot .day-opening__cta'),
+      ctaVisible: visible('.day-opening__foot .day-opening__cta'),
+      free: rect('.day-opening__card[data-phase="in"] .day-opening__free'),
+      toggleVisible: visible('.day-opening-panel__toggle'),
+      toggleExpanded: toggle?.getAttribute('aria-expanded') ?? null,
+      toggleText: toggle?.textContent?.trim() ?? null,
+      bodyVisible: visible('.day-opening-panel__body'),
+      bodyInner: body.clientWidth - parseFloat(bodyStyle.paddingLeft) - parseFloat(bodyStyle.paddingRight),
+      chips: [...document.querySelectorAll('.day-opening__card[data-phase="in"] .day-opening__opt--chip')].map((el) => Math.round(el.getBoundingClientRect().y)),
+    }
+  })
+  assert.ok(m.ctaVisible, `${viewport}: 확인 단추가 보인다`)
+  assert.ok(m.cta.width >= 160 - 1 || viewport === 'mobile', `${viewport}: 단추 폭 ${m.cta.width}`)
+  if (viewport === 'desktop') {
+    assert.ok(Math.abs(m.panel.width - 360) <= 1, `판 폭 ${m.panel.width}`)
+    assert.ok(m.panel.x >= m.main.right + 23, `판이 질문 칸 오른쪽에 있다(${m.panel.x} / ${m.main.right})`)
+    assert.ok(m.card.width <= 640, `카드 폭 ${m.card.width}`)
+    assert.equal(m.panelStyle.position, 'sticky')
+    assert.equal(m.panelStyle.top, '16px', '판 위 끝은 16px(마무리 뒤에는 24px)')
+    assert.ok(m.cta.width >= 160, `단추 폭 ${m.cta.width}`)
+  } else if (viewport === 'tablet') {
+    assert.ok(m.bodyInner <= 720, `본문 안쪽 폭 ${m.bodyInner}`)
+    assert.ok(m.panel.y >= m.foot.bottom - 1, `판은 질문과 단추 띠 아래(${m.panel.y} / ${m.foot.bottom})`)
+    assert.equal(m.toggleVisible, false, '판 토글이 없다')
+    assert.ok(m.cta.width >= 160, `단추 폭 ${m.cta.width}`)
+  } else {
+    assert.ok(m.panel.y < m.card.y, '판은 질문 위의 줄')
+    assert.equal(m.toggleExpanded, 'false')
+    assert.equal(m.toggleText, '펼치기')
+    assert.equal(m.bodyVisible, false, '접힌 판의 몸은 보이지 않는다')
+    assert.ok(Math.abs(m.cta.width - (size.width - 32)) <= 1, `단추 폭 ${m.cta.width}`)
+    assert.ok(Math.abs(m.foot.bottom - size.height) <= 1, `단추 띠는 아래에 붙는다(${m.foot.bottom})`)
+    const toggle = page.locator('.day-opening-panel__toggle')
+    await toggle.click()
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+    assert.equal((await toggle.textContent()).trim(), '접기')
+    assert.equal(await page.locator('.day-opening-panel__body').isVisible(), true, '펼치면 몸이 보인다')
+    await toggle.click()
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+    assert.equal(await page.locator('.day-opening-panel__body').isVisible(), false)
+  }
+  if (viewport !== 'mobile') {
+    // 640px부터 단추 띠는 붙지 않고 질문 바로 아래에 있다.
+    assert.equal(m.footPosition, 'static', `${viewport}: 단추 띠는 질문 아래`)
+    assert.ok(m.foot.y >= m.card.y, '단추 띠는 카드 아래쪽')
+    if (viewport === 'desktop' && m.free === null) assert.ok(m.foot.y - m.card.bottom <= 48, `단추 띠가 질문 바로 아래(${m.foot.y - m.card.bottom})`)
+  } else {
+    assert.equal(m.footPosition, 'sticky', '폰의 단추 띠는 아래에 붙는다')
+  }
+  if (at === 'time') {
+    assert.equal(m.chips.length, 6, '칩 여섯')
+    if (viewport === 'mobile') {
+      assert.ok(m.chips[0] === m.chips[1] && m.chips[1] === m.chips[2], `첫 셋은 한 줄 ${m.chips}`)
+      assert.ok(m.chips[3] > m.chips[2], `넷째는 아래 줄 ${m.chips}`)
+    } else {
+      assert.ok(m.chips.every((y) => y === m.chips[0]), `여섯이 한 줄 ${m.chips}`)
+    }
+  }
+}
+
+/** 마무리 전에 `data-finale`과 판 토글의 `aria-expanded` 변화를 `[이름, 값, performance.now()]`로 모은다. */
+const finaleRecorder = (page) =>
+  page.evaluate(() => {
+    window.__qaFinale = []
+    const root = document.querySelector('.day-opening')
+    const log = (name, value) => window.__qaFinale.push([name, value, performance.now()])
+    const watchToggle = () => {
+      const toggle = document.querySelector('.day-opening-panel__toggle')
+      if (!toggle || toggle.__qaWatched) return
+      toggle.__qaWatched = true
+      new MutationObserver(() => log('expanded', toggle.getAttribute('aria-expanded'))).observe(toggle, { attributes: true, attributeFilter: ['aria-expanded'] })
+    }
+    watchToggle()
+    new MutationObserver(() => watchToggle()).observe(root, { childList: true, subtree: true })
+    new MutationObserver(() => log('finale', root.getAttribute('data-finale'))).observe(root, { attributes: true, attributeFilter: ['data-finale'] })
+  })
+const readFinale = (page) => page.evaluate(() => window.__qaFinale)
+
+/** 색종이 캔버스에서 알파가 0보다 큰 화소의 평균 좌표(캔버스 CSS 좌표). 색종이가 없으면 null. */
+const confettiCentroid = (page) =>
+  page.evaluate(() => {
+    const canvas = document.querySelector('.day-opening__confetti')
+    if (!canvas) return null
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+    const scale = canvas.width / canvas.getBoundingClientRect().width
+    let sx = 0
+    let sy = 0
+    let n = 0
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] === 0) continue
+      const p = (i - 3) / 4
+      sx += p % canvas.width
+      sy += Math.floor(p / canvas.width)
+      n += 1
+    }
+    return n === 0 ? null : { x: sx / n / scale, y: sy / n / scale, n }
+  })
 
 const registerEmail = async (page) => {
   const code = new Promise((resolve) => {
@@ -202,9 +328,9 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
     assert.equal(await page.locator('.workspace-sidebar').count(), 0, '사이드바가 없다')
     assert.equal(await page.locator('.bottom-tab').count(), 0, '아래 탭이 없다')
     assert.equal(await page.locator('.top-bar').count(), 0, '앱의 위 막대가 없다')
-    const box = await page.locator('.day-opening__column').boundingBox()
-    assert.ok(box.width <= 440, `카드 줄 폭 ${box.width}`)
-    if (viewport === 'desktop') assert.ok(Math.abs(box.x + box.width / 2 - 640) <= 2, '가운데')
+    await assertLayout(page, viewport, { at: 'question' })
+    assert.equal(await panelRows(page).count(), 0, '판은 빈 글')
+    await panel(page).getByText('고른 할 일이 여기에 쌓여요.').waitFor({ state: 'attached' })
   })
   await pressCta(page, '시작하기')
 
@@ -231,6 +357,7 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
       assert.equal(await choices.nth(2).getAttribute('class').then((c) => c.includes('is-right')), true)
     } else {
       assert.equal(title, '정답은 이거예요')
+      await page.locator('.day-opening-note--warn').waitFor()
       assert.equal(await card(page).locator('.day-opening__opt.is-right').count(), 1)
       assert.equal(await card(page).locator('.day-opening__opt.is-wrong').count(), 1)
       await page.waitForFunction(
@@ -238,6 +365,17 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
         null,
         { timeout: 2000 },
       )
+      const wrong = await page.locator('.day-opening__opt.is-wrong').evaluate((el) => getComputedStyle(el).animationName)
+      assert.equal(wrong, 'none', '틀린 행은 흔들리지 않는다')
+      const colors = await cta(page).evaluate((el) => {
+        const probe = document.createElement('button')
+        probe.className = 'workspace-button workspace-button--primary'
+        el.parentElement.append(probe)
+        const primary = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return { cta: getComputedStyle(el).backgroundColor, primary }
+      })
+      assert.equal(colors.cta, colors.primary, '단추는 기본 파랑(주황 아님)')
     }
     assert.equal(await choices.nth(0).isDisabled(), true, '다시 누를 수 없다')
   })
@@ -265,13 +403,21 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
     await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
     const options = card(page).locator('button.day-opening__opt')
     await options.nth(1).waitFor()
+    await assertLayout(page, viewport, { at: 'question' })
+    const chosen = (await options.first().locator('.day-opening__opt-text').textContent()).trim()
     await options.first().click()
     await pressCta(page, '확인')
     await band(page).getByText('좋아요, 이게 오늘의 이유예요').waitFor()
     const before = (await sent(page, 'PUT', '/v2/day-openings/today')).length
+    // 확인한 답은 계속 전에도 판의 지금 줄에 보인다(저장은 계속에서).
+    const now = page.locator('.day-opening-panel__row.is-now')
+    await now.locator('.is-filled', { hasText: chosen }).waitFor({ state: 'attached', timeout: 1500 })
+    assert.equal((await sent(page, 'PUT', '/v2/day-openings/today')).length, before, '확인만으로는 저장하지 않는다')
+    const rowsBefore = await panelRows(page).count()
     await pressCta(page, '계속')
     await page.waitForFunction(() => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent?.includes('무엇이 끝나'))
     assert.equal((await sent(page, 'PUT', '/v2/day-openings/today')).length, before + 1, 'PUT 한 번')
+    assert.equal(await panelRows(page).count(), rowsBefore, '줄 수는 그대로(3개 고른 그대로)')
   })
 
   await run('done-typed', async () => {
@@ -281,6 +427,26 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
     await band(page).getByText('완료 조건을 정했어요').waitFor()
     await input.press('Enter').catch(() => page.keyboard.press('Enter'))
     await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
+    await card(page).locator('.day-opening__opt--chip').nth(5).waitFor()
+    await assertLayout(page, viewport, { at: 'time' })
+    // 칩을 바꾸면 판의 분과 요약 합계가 바로 바뀐다.
+    const chips = card(page).locator('.day-opening__opt--chip')
+    const readPanel = () =>
+      page.evaluate(() => ({
+        min: document.querySelector('.day-opening-panel__row.is-now .day-opening-panel__min')?.textContent?.trim(),
+        sum: document.querySelector('.day-opening-panel__sum')?.textContent?.trim(),
+      }))
+    const startMinutes = await readPanel()
+    const original = await chips.evaluateAll((els) => els.findIndex((el) => el.getAttribute('aria-pressed') === 'true'))
+    const other = original === 0 ? 1 : 0
+    await chips.nth(other).click()
+    await page.waitForFunction((before) => document.querySelector('.day-opening-panel__row.is-now .day-opening-panel__min')?.textContent?.trim() !== before, startMinutes.min)
+    const changed = await readPanel()
+    assert.notEqual(changed.sum, startMinutes.sum, '요약 합계가 바뀐다')
+    if (original >= 0) {
+      await chips.nth(original).click()
+      await page.waitForFunction((before) => document.querySelector('.day-opening-panel__row.is-now .day-opening-panel__min')?.textContent?.trim() === before, startMinutes.min)
+    }
   })
 
   await run('time-calibration', async () => {
@@ -302,7 +468,9 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
     await chips.filter({ hasText: '그대로' }).click()
     assert.equal(await chips.filter({ hasText: '그대로' }).getAttribute('aria-pressed'), 'true')
   })
+  if (viewport === 'tablet') await page.locator('.day-opening__body').evaluate((el) => { el.scrollTop = el.scrollHeight })
   await pressCta(page, '계속')
+  await page.waitForFunction(() => document.querySelector('.day-opening__body').scrollTop === 0)
 }
 
 /** 첫 문제의 답을 남은 할 일마다 채운다(AI 첫 선택지 → 확인 → 계속, 시간은 그대로). */
@@ -345,6 +513,7 @@ const sceneFlow = async (browser, viewport) => {
   await step(page, viewport, 'budget-over', async () => {
     await page.getByText('이 넘쳐요. 어떻게 할까요?', { exact: false }).waitFor()
     assert.ok(await page.locator('.day-opening__fill.is-over').count())
+    assert.ok(await page.locator('.day-opening-panel__fill.is-over').count(), '판 막대도 넘친다')
     assert.equal(await card(page).locator('button.day-opening__opt').count(), 3)
     const before = await progressValue(page)
     await choose(page, '완료 조건을 줄여서 다시 정하기')
@@ -364,19 +533,75 @@ const sceneFlow = async (browser, viewport) => {
     await card(page).locator('button.day-opening__opt').first().click()
   })
   const firstTitle = await card(page).locator('button.day-opening__opt[aria-pressed="true"] b').textContent()
+  await finaleRecorder(page)
   await pressCta(page, '확인')
 
   await step(page, viewport, 'finish', async () => {
     await expectHeading(page, '오늘은 이거 해 봐요!')
-    await page.locator('.day-opening__badge--pop').waitFor()
-    await page.waitForTimeout(250)
-    assert.ok((await confettiAlpha(page)) > 0, '색종이를 그린다')
-    assert.equal(await streakText(page), '12')
+    // burst가 되면 곧바로(두 프레임 뒤) 색종이 무게중심이 핀 상자 가운데 가까이에 있다.
+    const start = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const root = document.querySelector('.day-opening')
+          const measure = (tries = 0) =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                const canvas = document.querySelector('.day-opening__confetti')
+                const pin = document.querySelector('.day-opening-panel__pin').getBoundingClientRect()
+                const box = canvas?.getBoundingClientRect()
+                const data = canvas?.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+                let sx = 0
+                let sy = 0
+                let n = 0
+                if (data)
+                  for (let i = 3; i < data.length; i += 4) {
+                    if (data[i] === 0) continue
+                    const p = (i - 3) / 4
+                    sx += p % canvas.width
+                    sy += Math.floor(p / canvas.width)
+                    n += 1
+                  }
+                if (!n && tries < 8) return measure(tries + 1)
+                const scale = canvas ? canvas.width / box.width : 1
+                resolve({
+                  streak: document.querySelector('.day-opening__streak .day-opening-streak__n')?.textContent?.trim(),
+                  centroid: n ? { x: sx / n / scale + box.x, y: sy / n / scale + box.y } : null,
+                  pin: { x: pin.x + pin.width / 2, y: pin.y + pin.height / 2 },
+                })
+              }),
+            )
+          if (root.getAttribute('data-finale') === 'burst') return measure()
+          new MutationObserver((_, observer) => {
+            if (root.getAttribute('data-finale') !== 'burst') return
+            observer.disconnect()
+            measure()
+          }).observe(root, { attributes: true, attributeFilter: ['data-finale'] })
+        }),
+    )
+    assert.ok(start.centroid, '색종이를 그린다')
+    const distance = Math.hypot(start.centroid.x - start.pin.x, start.centroid.y - start.pin.y)
+    assert.ok(distance <= 60, `색종이는 핀 자리에서 시작한다(${Math.round(distance)}px)`)
+    assert.equal(start.streak, '12', '연속은 아직 그대로')
+    await page.locator('.day-opening-panel.is-final').waitFor()
+    assert.equal(await page.locator('.day-opening-panel__row.is-pinned').count(), 3, '고른 수만큼 줄이 꽂힌다')
+    const delays = await page.locator('.day-opening-panel__row').evaluateAll((rows) => rows.map((row) => getComputedStyle(row.querySelector('.day-opening-panel__n')).animationDelay))
+    assert.deepEqual(delays, ['0.55s', '0.67s', '0.79s'])
+    assert.equal(await page.locator('.day-opening-panel__row .day-opening-panel__title').first().textContent(), firstTitle, '첫 줄이 첫 순서')
+    await page.locator('.day-opening[data-finale="done"]').waitFor({ timeout: 4000 })
     await page.waitForTimeout(1200)
     assert.equal(await streakText(page), '13')
-    assert.equal(await page.locator('.day-opening__plan li').count(), 3)
-    assert.equal(await page.locator('.day-opening__plan li b').first().textContent(), firstTitle, '첫 카드가 첫 순서')
-    await page.waitForTimeout(1200)
+    assert.equal(await page.locator('.day-opening__confetti').count(), 0, '끝나면 색종이를 뗀다')
+    const record = await readFinale(page)
+    const finale = record.filter(([name]) => name === 'finale')
+    assert.deepEqual(finale.map(([, value]) => value), ['pin', 'burst', 'done'], '핀 → 색종이 → 끝')
+    const [pinAt, burstAt, doneAt] = finale.map(([, , at]) => at)
+    assert.ok(Math.abs(burstAt - pinAt - 420) <= 150, `핀 → 색종이 ${Math.round(burstAt - pinAt)}ms`)
+    assert.ok(Math.abs(doneAt - burstAt - 2400) <= 400, `색종이 ${Math.round(doneAt - burstAt)}ms`)
+    if (viewport === 'mobile') {
+      const opened = record.find(([name, value]) => name === 'expanded' && value === 'true')
+      assert.ok(opened && opened[2] <= pinAt, '폰은 접힌 줄을 먼저 펼친 뒤 핀을 꽂는다')
+    }
+    assert.equal(await page.locator('.day-opening-panel__pin.is-placed').count(), 1, '끝나면 핀은 꽂힌 채')
   })
   await page.close()
 }
@@ -445,12 +670,21 @@ const sceneReduced = async (browser, viewport) => {
   watch(page, viewport)
   await login(page)
   await openFlow(page)
+  await finaleRecorder(page)
   await step(page, viewport, 'finish-reduced', async () => {
     await quickFlow(page)
     // 움직임 줄이기에서는 기다리거나 올라가지 않고 바로 바뀐다(마무리 응답 직후).
     await page.waitForFunction(() => document.querySelector('.day-opening__streak .day-opening-streak__n')?.textContent?.trim() === '13', null, { timeout: 400 })
     await page.waitForTimeout(300)
-    assert.equal(await confettiAlpha(page), 0, '색종이를 그리지 않는다')
+    assert.equal(await confettiAlpha(page), null, '색종이 캔버스가 없다')
+    assert.equal(await page.locator('.day-opening__confetti').count(), 0)
+    assert.deepEqual((await readFinale(page)).filter(([name]) => name === 'finale').map(([, value]) => value), ['done'], '끝 하나')
+    await page.locator('.day-opening-panel__pin.is-placed').waitFor({ state: 'attached' })
+    const pinAnimation = await page.locator('.day-opening-panel__pin svg').evaluate((el) => getComputedStyle(el).animationName)
+    assert.equal(pinAnimation, 'none', '핀은 움직이지 않는다')
+    assert.equal(await page.locator('.day-opening-panel.is-pinned').count(), 0, '판 눌림 없음')
+    const numbers = await page.locator('.day-opening-panel__n').allTextContents()
+    assert.ok(numbers.length > 0 && numbers.every((n) => n.trim() !== ''), '번호는 채워져 있다')
   })
   await page.close()
 }
@@ -507,14 +741,18 @@ const sceneRevisit = async (browser, viewport) => {
   await login(page)
   await openFlow(page)
   await quickFlow(page)
-  const kept = await page.locator('.day-opening__plan li b').allTextContents()
+  const kept = await panelRows(page).locator('.day-opening-panel__title').allTextContents()
   await button(page, '그만하기').click()
   await page.waitForURL(/\/app\/today$/)
   await openFlow(page)
   await step(page, viewport, 'revisit', async () => {
     await expectHeading(page, '오늘은 이거 해 봐요!')
     assert.equal(await page.locator('.day-opening__confetti').count(), 0, '축하 없이')
-    assert.equal(await page.locator('.day-opening__badge--pop').count(), 0)
+    await page.locator('.day-opening-panel__pin.is-placed').waitFor({ state: 'attached' })
+    assert.equal(await page.locator('.day-opening__confetti').count(), 0)
+    assert.equal(await page.locator('.day-opening').getAttribute('data-finale'), null, '마무리 연출 없음')
+    assert.equal(await page.locator('.day-opening-panel__toggle').evaluate((el) => el.getAttribute('aria-expanded') === 'true' || getComputedStyle(el).display === 'none'), true, '폰의 줄은 펼쳐 있다')
+    assert.deepEqual((await panelRows(page).locator('.day-opening-panel__title').allTextContents()).sort(), [...kept].sort(), '고른 일')
     assert.equal(await streakText(page), '13')
     await button(page, '다시 정하기').click()
     await expectHeading(page, '오늘은 어떤 일을 할까요?')
@@ -675,7 +913,7 @@ const sceneCommitments = async (browser, viewport) => {
   await login(page)
   await openFlow(page)
   await quickFlow(page)
-  const count = await page.locator('.day-opening__plan li').count()
+  const count = await panelRows(page).count()
   await page.waitForTimeout(400)
   await button(page, '그만하기').click()
   await page.waitForURL(/\/app\/today$/)
@@ -992,7 +1230,7 @@ const sceneBudget = async (browser, viewport) => {
     await card(page).locator('button.day-opening__opt').first().click()
     await pressCta(page, '확인')
     await expectHeading(page, '오늘은 이거 해 봐요!')
-    await page.locator('.day-opening__deferred').getByText(deferred).waitFor()
+    await page.locator('.day-opening-panel__deferred').getByText(deferred).waitFor()
   })
   await page.close()
 }
