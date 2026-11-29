@@ -127,6 +127,7 @@ const assertLayout = async (page, viewport, { at }) => {
     assert.equal(m.panelStyle.position, 'sticky')
     assert.equal(m.panelStyle.top, '16px', '판 위 끝은 16px(마무리 뒤에는 24px)')
     assert.ok(m.cta.width >= 160, `단추 폭 ${m.cta.width}`)
+    assert.ok(m.cta.width < m.main.width, `단추는 질문 칸보다 좁다(${m.cta.width} / ${m.main.width})`)
   } else if (viewport === 'tablet') {
     assert.ok(m.bodyInner <= 720, `본문 안쪽 폭 ${m.bodyInner}`)
     assert.ok(m.panel.y >= m.foot.bottom - 1, `판은 질문과 단추 띠 아래(${m.panel.y} / ${m.foot.bottom})`)
@@ -185,26 +186,6 @@ const finaleRecorder = (page) =>
   })
 const readFinale = (page) => page.evaluate(() => window.__qaFinale)
 
-/** 색종이 캔버스에서 알파가 0보다 큰 화소의 평균 좌표(캔버스 CSS 좌표). 색종이가 없으면 null. */
-const confettiCentroid = (page) =>
-  page.evaluate(() => {
-    const canvas = document.querySelector('.day-opening__confetti')
-    if (!canvas) return null
-    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
-    const scale = canvas.width / canvas.getBoundingClientRect().width
-    let sx = 0
-    let sy = 0
-    let n = 0
-    for (let i = 3; i < data.length; i += 4) {
-      if (data[i] === 0) continue
-      const p = (i - 3) / 4
-      sx += p % canvas.width
-      sy += Math.floor(p / canvas.width)
-      n += 1
-    }
-    return n === 0 ? null : { x: sx / n / scale, y: sy / n / scale, n }
-  })
-
 const registerEmail = async (page) => {
   const code = new Promise((resolve) => {
     const listen = (message) => {
@@ -251,7 +232,7 @@ const recordRequests = (page) =>
     const inner = window.fetch
     window.fetch = (input, init) => {
       const request = new Request(input, init)
-      const entry = { method: request.method, path: new URL(request.url).pathname, body: init?.body ?? null, done: false, status: null }
+      const entry = { method: request.method, path: new URL(request.url).pathname, headers: Object.fromEntries(request.headers), body: init?.body ?? null, done: false, status: null }
       log.push(entry)
       return inner(input, init).then(
         async (response) => {
@@ -348,35 +329,37 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
     await choices.first().waitFor()
     const count = await choices.count()
     assert.equal(count, 3)
-    // mock의 정답은 가장 가까운 마감의 D-day이고 선택지를 섞지 않는다. 오늘 마감이 있으면 D-0이 첫 칸이다.
-    await choices.nth(2).click()
+    // 정답이 아닌 칸을 일부러 골라 틀린 몸풀기의 안내 줄·흔들림 없음·기본 파랑 단추를 늘 확인한다(정답 위치는 mock이 오늘 응답에 준다).
+    const answerIndex = await page.evaluate(async () => {
+      const headers = window.__qaRequests.map((r) => r.headers).filter((h) => h?.authorization).at(-1)
+      const response = await fetch('/v2/day-openings/today', { headers })
+      return (await response.json())?.warmup?.answerIndex
+    })
+    assert.ok(Number.isInteger(answerIndex), `정답 위치 ${answerIndex}`)
+    const wrongIndex = answerIndex === 2 ? 1 : 2
+    await choices.nth(wrongIndex).click()
     await pressCta(page, '확인')
     await band(page).locator('strong, b').first().waitFor()
-    const title = await band(page).locator('strong, b').first().textContent()
-    if (title === '맞아요!') {
-      assert.equal(await choices.nth(2).getAttribute('class').then((c) => c.includes('is-right')), true)
-    } else {
-      assert.equal(title, '정답은 이거예요')
-      await page.locator('.day-opening-note--warn').waitFor()
-      assert.equal(await card(page).locator('.day-opening__opt.is-right').count(), 1)
-      assert.equal(await card(page).locator('.day-opening__opt.is-wrong').count(), 1)
-      await page.waitForFunction(
-        () => getComputedStyle(document.querySelector('.day-opening__opt.is-wrong .day-opening__mark')).backgroundColor === 'rgba(0, 0, 0, 0)',
-        null,
-        { timeout: 2000 },
-      )
-      const wrong = await page.locator('.day-opening__opt.is-wrong').evaluate((el) => getComputedStyle(el).animationName)
-      assert.equal(wrong, 'none', '틀린 행은 흔들리지 않는다')
-      const colors = await cta(page).evaluate((el) => {
-        const probe = document.createElement('button')
-        probe.className = 'workspace-button workspace-button--primary'
-        el.parentElement.append(probe)
-        const primary = getComputedStyle(probe).backgroundColor
-        probe.remove()
-        return { cta: getComputedStyle(el).backgroundColor, primary }
-      })
-      assert.equal(colors.cta, colors.primary, '단추는 기본 파랑(주황 아님)')
-    }
+    assert.equal(await band(page).locator('strong, b').first().textContent(), '정답은 이거예요')
+    await page.locator('.day-opening-note--warn').waitFor()
+    assert.equal(await card(page).locator('.day-opening__opt.is-right').count(), 1)
+    assert.equal(await card(page).locator('.day-opening__opt.is-wrong').count(), 1)
+    await page.waitForFunction(
+      () => getComputedStyle(document.querySelector('.day-opening__opt.is-wrong .day-opening__mark')).backgroundColor === 'rgba(0, 0, 0, 0)',
+      null,
+      { timeout: 2000 },
+    )
+    const wrong = await page.locator('.day-opening__opt.is-wrong').evaluate((el) => getComputedStyle(el).animationName)
+    assert.equal(wrong, 'none', '틀린 행은 흔들리지 않는다')
+    const colors = await cta(page).evaluate((el) => {
+      const probe = document.createElement('button')
+      probe.className = 'workspace-button workspace-button--primary'
+      el.parentElement.append(probe)
+      const primary = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return { cta: getComputedStyle(el).backgroundColor, primary }
+    })
+    assert.equal(colors.cta, colors.primary, '단추는 기본 파랑(주황 아님)')
     assert.equal(await choices.nth(0).isDisabled(), true, '다시 누를 수 없다')
   })
   await pressCta(page, '계속')
@@ -404,14 +387,18 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
     const options = card(page).locator('button.day-opening__opt')
     await options.nth(1).waitFor()
     await assertLayout(page, viewport, { at: 'question' })
+  })
+  await run('why-ai-confirm', async () => {
+    const options = card(page).locator('button.day-opening__opt')
     const chosen = (await options.first().locator('.day-opening__opt-text').textContent()).trim()
+    const before = (await sent(page, 'PUT', '/v2/day-openings/today')).length
     await options.first().click()
     await pressCta(page, '확인')
     await band(page).getByText('좋아요, 이게 오늘의 이유예요').waitFor()
-    const before = (await sent(page, 'PUT', '/v2/day-openings/today')).length
     // 확인한 답은 계속 전에도 판의 지금 줄에 보인다(저장은 계속에서).
     const now = page.locator('.day-opening-panel__row.is-now')
     await now.locator('.is-filled', { hasText: chosen }).waitFor({ state: 'attached', timeout: 1500 })
+    await page.waitForTimeout(300)
     assert.equal((await sent(page, 'PUT', '/v2/day-openings/today')).length, before, '확인만으로는 저장하지 않는다')
     const rowsBefore = await panelRows(page).count()
     await pressCta(page, '계속')
@@ -515,6 +502,8 @@ const sceneFlow = async (browser, viewport) => {
     assert.ok(await page.locator('.day-opening__fill.is-over').count())
     assert.ok(await page.locator('.day-opening-panel__fill.is-over').count(), '판 막대도 넘친다')
     assert.equal(await card(page).locator('button.day-opening__opt').count(), 3)
+  })
+  await step(page, viewport, 'budget-over-shrink', async () => {
     const before = await progressValue(page)
     await choose(page, '완료 조건을 줄여서 다시 정하기')
     await pressCta(page, '확인')
@@ -683,6 +672,8 @@ const sceneReduced = async (browser, viewport) => {
     const pinAnimation = await page.locator('.day-opening-panel__pin svg').evaluate((el) => getComputedStyle(el).animationName)
     assert.equal(pinAnimation, 'none', '핀은 움직이지 않는다')
     assert.equal(await page.locator('.day-opening-panel.is-pinned').count(), 0, '판 눌림 없음')
+    const popping = await page.locator('.day-opening-panel__n').evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName))
+    assert.ok(popping.length > 0 && popping.every((name) => name === 'none'), `번호가 튀지 않는다 ${popping}`)
     const numbers = await page.locator('.day-opening-panel__n').allTextContents()
     assert.ok(numbers.length > 0 && numbers.every((n) => n.trim() !== ''), '번호는 채워져 있다')
   })
