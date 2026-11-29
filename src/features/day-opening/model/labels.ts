@@ -14,6 +14,7 @@ export const SUGGESTION_TIMEOUT_MS = 8000
 
 export const LABELS = {
   topBar: {
+    title: '하루 열기',
     close: '그만하기',
     progress: '진행',
     streakTitle: '연속으로 하루를 연 날',
@@ -72,6 +73,17 @@ export const LABELS = {
     loading: '선택지를 만드는 중',
     history: '지난 하루 열기에서 쓴 답이에요.',
     none: '이번에는 제안이 없어요. 직접 써 주세요.',
+    sourceAi: 'AI 제안',
+    sourceHistory: '지난 답',
+  },
+  panel: {
+    title: '오늘 계획',
+    expand: '펼치기',
+    collapse: '접기',
+    empty: '고른 할 일이 여기에 쌓여요.',
+    why: '왜',
+    done: '끝',
+    unset: '–',
   },
   time: {
     kicker: '얼마나 걸리나요?',
@@ -199,6 +211,15 @@ export const calibrationChips = (adjusted: number, chosen: number, factor: numbe
 
 export const finishSummary = (count: number, total: number, streak: number): string =>
   `${count}개 · ${formatMinutes(total)} · 연속 ${streak}일`
+
+export const stepCount = (n: number, m: number): string => `${n} / ${m}`
+
+export const streakPill = (n: number): string => `${n}일 연속`
+
+export const panelSummary = (count: number, total: number): string => `${count}개 · ${formatMinutes(total)}`
+
+export const sourceLabel = (source: 'AI' | 'HISTORY' | 'TYPED'): string | null =>
+  source === 'AI' ? LABELS.options.sourceAi : source === 'HISTORY' ? LABELS.options.sourceHistory : null
 
 export const streakDays = (n: number): string => `${n}일`
 
