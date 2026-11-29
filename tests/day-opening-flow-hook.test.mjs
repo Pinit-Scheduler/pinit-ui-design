@@ -82,7 +82,8 @@ const setup = (overrides = {}, storage = new Map()) => {
   })
   const toasts = []
   const toast = { addToast: (message, tone) => toasts.push([message, tone]) }
-  const suggestions = { suggestions: { status: 'loading', requestId: 1 }, request: () => {} }
+  const asked = []
+  const suggestions = { suggestions: { status: 'loading', requestId: 1 }, request: (...args) => asked.push(args) }
   const { useDayOpeningFlow } = transpile('../src/features/day-opening/hooks/useDayOpeningFlow.ts', {
     react: h.react,
     '@contexts/ToastContext': { useToast: () => toast },
@@ -116,7 +117,7 @@ const setup = (overrides = {}, storage = new Map()) => {
     await settle()
     return render()
   }
-  return { render, answer, requests, toasts, storage }
+  return { render, answer, requests, toasts, storage, asked }
 }
 
 const chooseFirst = async (flow, render, taskId) => {
@@ -368,6 +369,29 @@ test('다시 넘쳐도 오늘 가능한가를 끼우지 않고 넘친 시간을 
   assert.equal(render().step.kind, 'first')
 })
 
+test('미루기를 확인하고 띠에서 돌아가면 미룬 것을 버리고 저장하지 않는다', async () => {
+  const { render, requests } = setup(overToday(50))
+  render()
+  await settle()
+  let flow = render()
+  flow.toggleDeferRow(1)
+  flow = render()
+  const before = puts(requests).length
+  flow.cta.run()
+  flow = render()
+  assert.equal(flow.band.title, labels.LABELS.budget.deferTitle)
+  assert.equal(flow.session.draft.items.some((entry) => entry.deferred), false, '띠가 떠 있는 동안 초안은 그대로')
+  assert.equal(flow.budgetView.budget.total, 60, '막대는 켠 줄을 뺀 값')
+  assert.equal(flow.panel.totalMinutes, 60, '판도 켠 줄을 뺀 값')
+  assert.equal(flow.canGoBack, true)
+  flow.goBack()
+  flow = render()
+  assert.equal(flow.band, null)
+  assert.notEqual(flow.step.kind, 'budget')
+  assert.equal(flow.session.draft.items.some((entry) => entry.deferred), false, '미룬 것은 버린다')
+  assert.equal(puts(requests).length, before, 'R2를 보내지 않는다')
+})
+
 test('마지막 한 줄은 켜지지 않고 켠 줄을 다시 끄면 그대로 해 보기로 돌아온다', async () => {
   const { render } = setup(overToday(50))
   render()
@@ -550,6 +574,38 @@ test('어제 다짐으로 돌아가면 고른 결과가 보이고 바뀐 것만 
   assert.equal(outcomes().length, 3, '바뀐 하나만 다시 보낸다')
 })
 
+test('보내지 못한 어제 다짐은 돌아와 같은 결과로 확인하면 다시 보낸다', async () => {
+  const pending = (id) => ({ ...opening.items[0], id, taskId: id, taskTitle: `어제 ${id}`, outcome: 'NONE' })
+  const { render, answer, requests, toasts } = setup({ opening: null, yesterdayPending: [pending(101), pending(102)] })
+  render()
+  await settle()
+  let flow = render()
+  flow.cta.run()
+  flow = render()
+  assert.equal(flow.step.kind, 'yesterday')
+  const outcomes = () => requests.filter((r) => r.method === 'PUT' && r.url.includes('/outcome'))
+  flow.setSelection((previous) => ({ ...previous, yesterday: { 101: 'DONE', 102: 'PARTIAL' } }))
+  flow = render()
+  flow.cta.run()
+  flow = render()
+  assert.equal(outcomes().length, 2)
+  await answer('PUT', '/items/101/outcome', apiError('Local QA fixture transport failed.', 503, {}))
+  await answer('PUT', '/items/102/outcome', undefined)
+  flow = render()
+  assert.equal(toasts.length, 1, '실패를 알린다')
+  assert.deepEqual(plain(flow.session.yesterdayAnswers), { 102: 'PARTIAL' }, '보내지 못한 것은 확인한 것으로 남기지 않는다')
+  flow.cta.run()
+  flow = render()
+  flow.goBack()
+  flow = render()
+  assert.equal(flow.step.kind, 'yesterday')
+  flow.setSelection((previous) => ({ ...previous, yesterday: { 101: 'DONE', 102: 'PARTIAL' } }))
+  flow = render()
+  flow.cta.run()
+  assert.equal(outcomes().length, 3, '같은 결과라도 보내지 못한 것은 다시 보낸다')
+  assert.ok(outcomes().at(-1).url.endsWith('/items/101/outcome'))
+})
+
 test('거절 문구가 떠 있으면 돌아갈 때 지운다', async () => {
   const { render, answer } = setup()
   render()
@@ -610,4 +666,64 @@ test('동의를 저장하는 동안에는 돌아갈 수 없지만 앞 단계는 
   assert.equal(flow.hasPreviousStep, true, '뒤로 키가 흐름을 떠나지 않도록 앞 단계는 있다')
   flow = await answer('PUT', '/consent', { disclosureVersion: '1', consentedAt: '2026-11-28T00:00:00Z' })
   assert.equal(flow.busy, false)
+})
+
+/** 후보 하나로 고르기까지 간 AI 동의를 물을 흐름. */
+const atConsent = async () => {
+  const candidate = { taskId: 1, title: '하나', importance: 5, deadlineDate: null, defaultMinutes: 30, calibrationFactor: null, preselected: false }
+  const hook = setup({ opening: null, candidates: [candidate], suggestions: { ...today.suggestions, available: true } })
+  hook.render()
+  await settle()
+  let flow = hook.render()
+  flow.cta.run()
+  flow = hook.render()
+  flow.setSelection((previous) => ({ ...previous, pick: [1] }))
+  flow = hook.render()
+  flow.cta.run()
+  flow = hook.render()
+  assert.equal(flow.step.kind, 'consent')
+  assert.equal(hook.asked.length, 0, '동의 전에는 AI 선택지를 부르지 않는다')
+  return { ...hook, flow }
+}
+
+const repick = (render) => {
+  let flow = render()
+  assert.equal(flow.step.kind, 'pick')
+  flow.cta.run()
+  return render()
+}
+
+test('답하지 않은 동의에서 고르기로 돌아와 다시 골라도 동의를 다시 묻는다', async () => {
+  const { render, asked } = await atConsent()
+  let flow = render()
+  assert.equal(flow.canGoBack, true)
+  flow.goBack()
+  flow = repick(render)
+  assert.equal(flow.step.kind, 'consent', '동의를 다시 묻는다')
+  assert.equal(flow.session.ctx.askConsent, true)
+  assert.equal(asked.length, 0, '다시 골라도 동의 전에는 부르지 않는다')
+})
+
+test('답한 동의는 고르기로 돌아와 다시 골라도 다시 묻지 않는다', async () => {
+  const accepted = await atConsent()
+  accepted.flow.cta.run()
+  let flow = await accepted.answer('PUT', '/consent', { disclosureVersion: '1', consentedAt: '2026-11-28T00:00:00Z' })
+  flow = accepted.render()
+  assert.equal(flow.step.kind, 'why')
+  assert.equal(accepted.asked.length, 1)
+  flow.goBack()
+  flow = repick(accepted.render)
+  assert.equal(flow.step.kind, 'why', '받아들인 동의는 다시 묻지 않는다')
+  assert.equal(accepted.asked.length, 2, '다시 고르면 바로 부른다')
+
+  const declined = await atConsent()
+  declined.flow.cta.secondary.onClick()
+  flow = declined.render()
+  assert.equal(flow.band.title, labels.LABELS.consent.declinedTitle)
+  assert.equal(flow.session.ctx.askConsent, false)
+  flow.goBack()
+  flow = declined.render()
+  assert.equal(flow.band, null)
+  flow = repick(declined.render)
+  assert.equal(flow.step.kind, 'why', '거절한 동의도 다시 묻지 않는다')
 })

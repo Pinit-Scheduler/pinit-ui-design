@@ -64,8 +64,16 @@ import { gradeWarmup, type WarmupResult } from '../model/warmup'
 import { currentSaver, startSaver, type DayOpeningSaver } from './dayOpeningSaver'
 import { useSuggestions } from './useSuggestions'
 
-/** `save`는 띠의 계속이 그때의 초안을 저장해야 할 때(오늘 가능한가에서 미루기를 바꾼 경우). */
-export type Band = { tone: 'good' | 'miss'; title: string; body?: string; chips?: { values: number[]; labels: string[] }; save?: boolean }
+/**
+ * `deferred`는 오늘 가능한가에서 확인한 미루기의 결과. 띠의 계속에서 초안에 넣고 저장한다(돌아가면 버린다).
+ */
+export type Band = {
+  tone: 'good' | 'miss'
+  title: string
+  body?: string
+  chips?: { values: number[]; labels: string[] }
+  deferred?: { flow: Flow; draft: Draft }
+}
 
 /** 단계마다 화면이 들고 있는 답(아직 초안에 넣지 않은 것). 단계가 바뀌면 처음부터. */
 export type Selection = {
@@ -497,7 +505,11 @@ export const useDayOpeningFlow = (dayKey: string) => {
             goNext(session, nextDraft)
             return
           }
-          if (step.kind === 'budget' && band.save) persist(session, draft)
+          if (step.kind === 'budget' && band.deferred) {
+            persist(session, band.deferred.draft)
+            goNext(session, band.deferred.draft, band.deferred.flow)
+            return
+          }
           goNext(session)
         },
       }
@@ -515,9 +527,16 @@ export const useDayOpeningFlow = (dayKey: string) => {
             // 이미 보낸 결과와 같은 항목은 다시 보내지 않는다(돌아와 하나만 바꿨을 때).
             for (const [itemId, outcome] of chosen) {
               if (session.yesterdayAnswers[Number(itemId)] === outcome) continue
-              saveOutcome(Number(itemId), { outcome, via: 'NEXT_MORNING' }).catch((error: unknown) =>
-                addToast(getRequestFailureMessage(error, LABELS.completionSheet.failed), 'error'),
-              )
+              saveOutcome(Number(itemId), { outcome, via: 'NEXT_MORNING' }).catch((error: unknown) => {
+                addToast(getRequestFailureMessage(error, LABELS.completionSheet.failed), 'error')
+                // 보내지 못한 결과는 확인한 것으로 남기지 않는다. 돌아와 같은 결과로 확인하면 다시 보낸다.
+                setSession((previous) => {
+                  if (!previous || previous.yesterdayAnswers[Number(itemId)] !== outcome) return previous
+                  const rest = { ...previous.yesterdayAnswers }
+                  delete rest[Number(itemId)]
+                  return { ...previous, yesterdayAnswers: rest }
+                })
+              })
             }
             setSession({ ...session, yesterdayAnswers: { ...selection.yesterday } })
             setBand({ tone: 'good', title: LABELS.yesterday.bandTitle, body: LABELS.yesterday.bandBody })
@@ -543,15 +562,18 @@ export const useDayOpeningFlow = (dayKey: string) => {
             const picked = applyPick(draft, selection.pick, session.catalog)
             persist(session, picked)
             const nextFlow = afterPick(flow, picked, session.ctx)
-            const nextSession: Session = { ...session, draft: picked, flow: nextFlow, ctx: { ...session.ctx, askConsent: false } }
+            // 동의는 답했을 때만 끈다. 동의 단계에서 고르기로 돌아와 다시 골라도 동의를 다시 묻는다.
+            const nextSession: Session = { ...session, draft: picked, flow: nextFlow }
             enter(nextSession)
             if (current(nextFlow).kind !== 'consent') askSuggestions(nextSession)
           },
         }
       case 'consent': {
+        // 답한 동의는 이 흐름에서 다시 묻지 않는다(고르기로 돌아와 다시 골라도).
+        const answered: Session = { ...session, ctx: { ...session.ctx, askConsent: false } }
         const proceed = () => {
-          askSuggestions(session)
-          goNext(session)
+          askSuggestions(answered)
+          goNext(answered)
         }
         return {
           label: LABELS.consent.accept,
@@ -564,7 +586,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
                 accountStorageKey(STORAGE_KEYS.dayOpeningAiDeclined, account),
                 declinedValue(account, today.suggestions.consent.currentVersion),
               )
-              askSuggestions(session)
+              askSuggestions(answered)
+              setSession(answered)
               setBand({ tone: 'good', title: LABELS.consent.declinedTitle, body: LABELS.consent.declinedBody })
             },
           },
@@ -627,14 +650,14 @@ export const useDayOpeningFlow = (dayKey: string) => {
           label: on > 0 ? deferCta(on) : confirm,
           enabled: true,
           run: () => {
+            // 띠에 들고 있다가 계속에서 넣는다. 그동안 줄·막대·판은 켠 줄을 뺀 값으로 보인다.
             const result = applyDeferrals(flow, draft, selection.defer)
-            setSession({ ...session, flow: result.flow, draft: result.draft })
             const after = budgetOf(result.draft, today.remainingMinutes)
             setBand({
               tone: 'good',
               title: on > 0 ? LABELS.budget.deferTitle : LABELS.budget.undeferTitle,
               body: after.fits ? deferBand(after.total) : deferOverBand(after.total, after.over),
-              save: true,
+              deferred: { flow: result.flow, draft: result.draft },
             })
           },
         }

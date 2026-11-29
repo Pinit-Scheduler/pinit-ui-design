@@ -24,7 +24,7 @@ export const useStepBackGuard = ({ canGoBack, hasPrevious, onBack, onLeave }: Op
   /** 지금 위치에 기록이 있는지. 기다린 뒤 부르는 exit(첫 일 시작하기)도 지금 값을 본다. */
   const guardedRef = useRef(guarded)
 
-  // 위치와 흐름이 바뀐 렌더마다 본다(돌아간 뒤 아직 돌아갈 단계가 있으면 다음 렌더에서 다시 쌓는다).
+  // 렌더마다 본다(의존 목록 없음). 위치가 바뀌었는지는 앞 위치의 열쇠로 가린다. 돌아간 뒤 아직 돌아갈 단계가 있으면 다음 렌더에서 다시 쌓는다.
   useEffect(() => {
     const previous = previousRef.current
     const changed = previous?.key !== location.key

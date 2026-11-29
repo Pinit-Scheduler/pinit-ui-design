@@ -61,6 +61,7 @@ const BudgetStep = ({ view, locked, onToggle, onShrink }: BudgetStepProps) => {
                   <button
                     type="button"
                     className="workspace-button day-opening__shrink"
+                    aria-label={`${row.title} ${LABELS.budget.shrinkRow}`}
                     disabled={locked}
                     onClick={() => onShrink(row.taskId)}
                   >

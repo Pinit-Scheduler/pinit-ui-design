@@ -126,6 +126,8 @@ test('넘치면 줄마다 내일로·줄이기를 그린다', () => {
   assert.ok(out.includes('>내일로<'))
   assert.equal(count(out, 'aria-disabled="true"'), 1)
   assert.equal(count(out, 'day-opening__shrink'), 2)
+  assert.ok(out.includes('aria-label="가 줄이기"') && out.includes('aria-label="다 줄이기"'), '줄이기는 어느 일인지 읽힌다')
+  assert.equal(count(out, '>줄이기</button>'), 2, '보이는 글은 줄이기 그대로')
   assert.ok(out.includes('내일로 미룰 일을 눌러 고르세요.'))
   assert.ok(out.includes('day-opening__budget-min'))
   const fits = html(BudgetStep, budgetProps({ ...view, budget: { total: 90, remaining: 120, over: 0, fits: true } }))
