@@ -19,7 +19,7 @@ const loadPage = (flow) => {
   const stubs = {
     react: React,
     'react/jsx-runtime': require('react/jsx-runtime'),
-    'react-router-dom': { useLocation: () => ({ state: null }), useNavigate: () => () => {} },
+    'react-router-dom': { useLocation: () => ({ state: null }), useNavigate: () => () => {}, useNavigationType: () => 'PUSH' },
     '@contexts/ScheduleCacheContext': { useScheduleCache: () => ({ upsertSchedule() {}, setActiveSchedule() {} }) },
     '@contexts/ToastContext': { useToast: () => ({ addToast() {} }) },
     '@features/schedules/api/schedules': { fetchSchedules: async () => [], startSchedule: async () => ({}) },
