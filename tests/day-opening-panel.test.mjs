@@ -4,6 +4,7 @@ import { loadModules } from './support/mocks.mjs'
 
 const load = loadModules()
 const panel = load('src/features/day-opening/model/planPanel.ts')
+const finale = load('src/features/day-opening/model/finale.ts')
 const flow = load('src/features/day-opening/model/flow.ts')
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
@@ -126,4 +127,25 @@ test('새로 들어간 칸만 채워졌다고 한다', () => {
   const b = make([row(1, { impact: 'a' }), row(2, { minutes: 60 })])
   assert.deepEqual(plain(panel.filledKeys(a, b)), ['1:impact', '2:minutes'])
   assert.deepEqual(plain(panel.filledKeys(b, b)), [])
+})
+
+test('마무리 시간표는 핀 0, 색종이 420, 끝 2820', () => {
+  assert.deepEqual(plain(finale.finaleTimeline(false)), [
+    { phase: 'pin', atMs: 0 },
+    { phase: 'burst', atMs: 420 },
+    { phase: 'done', atMs: 2820 },
+  ])
+})
+
+test('움직임을 줄이면 바로 끝', () => {
+  assert.deepEqual(plain(finale.finaleTimeline(true)), [{ phase: 'done', atMs: 0 }])
+})
+
+test('핀 자리는 핀 상자 가운데 75% 높이', () => {
+  const origin = finale.pinOrigin({ left: 900, top: 100, width: 48, height: 56 }, { left: 0, top: 20, width: 1280, height: 860 })
+  assert.deepEqual(plain(origin), { x: 924, y: 122 })
+})
+
+test('번호는 550ms부터 120ms씩', () => {
+  assert.deepEqual(plain([0, 1, 2].map(finale.numberDelayMs)), [550, 670, 790])
 })

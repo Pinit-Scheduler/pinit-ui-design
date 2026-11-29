@@ -7,8 +7,8 @@ import { formatFactor, formatMinutes } from './format'
 
 /** 화면이 아는 AI 안내 버전. 서버 버전이 다르면 안내를 보이지 않는다. */
 export const DAY_OPENING_DISCLOSURE_VERSION = '1'
-export const CONFETTI_MS = 2200
-export const CONFETTI_PIECES = 90
+export const CONFETTI_MS = 2400
+export const CONFETTI_PIECES = 110
 export const TIME_CHIPS = [30, 45, 60, 90, 120, 150] as const
 export const SUGGESTION_TIMEOUT_MS = 8000
 
