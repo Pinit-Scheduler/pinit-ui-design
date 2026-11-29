@@ -23,10 +23,10 @@ import TimeStep from '../components/steps/TimeStep'
 import WarmupStep from '../components/steps/WarmupStep'
 import YesterdayStep from '../components/steps/YesterdayStep'
 import { useDayKey } from '../hooks/useDayOpeningToday'
-import { useDayOpeningFlow, type Session } from '../hooks/useDayOpeningFlow'
+import { useDayOpeningFlow } from '../hooks/useDayOpeningFlow'
 import { useFinale } from '../hooks/useFinale'
 import { usePlanOpen } from '../hooks/usePlanOpen'
-import { activeItems, budgetOf } from '../model/flow'
+import { activeItems } from '../model/flow'
 import { keyIntent } from '../model/keys'
 import { calibrationChips, disclosureFor, LABELS } from '../model/labels'
 import { focusFromDraft, focusSearch } from '../model/planFocus'
@@ -36,8 +36,6 @@ import { PLAN_PATH, TODAY_PATH } from '../paths'
 import '../day-opening.css'
 
 type Card = { key: string; element: ReactElement; phase: 'in' | 'out' }
-
-const budgetFor = (session: Session) => budgetOf(session.draft, session.today.remainingMinutes)
 
 /** 연속 숫자가 오르기 전에 기다리는 시간. */
 const STREAK_BUMP_DELAY_MS = 700
@@ -281,14 +279,10 @@ const DayOpeningPage = () => {
           <></>
         )
       case 'budget':
-        return (
-          <BudgetStep
-            budget={budgetFor(session)}
-            deferTitle={flow.deferTitle}
-            choice={selection.budget}
-            locked={locked}
-            onChoose={(choice) => setSelection((previous) => ({ ...previous, budget: choice }))}
-          />
+        return flow.budgetView ? (
+          <BudgetStep view={flow.budgetView} locked={locked} onToggle={flow.toggleDeferRow} onShrink={flow.shrink} />
+        ) : (
+          <></>
         )
       case 'first':
         return (

@@ -67,7 +67,6 @@ test('고르기 단추', () => {
 test('인자가 있는 문구', () => {
   assert.equal(labels.budgetBar(150, 120).total, '고른 일 2시간 30분')
   assert.equal(labels.budgetBar(150, 120).remaining, '남은 시간 2시간')
-  assert.equal(labels.deferOption('메일함 정리'), '메일함 정리 내일로 미루기')
   assert.equal(labels.finishSummary(3, 210, 13), '3개 · 3시간 30분 · 연속 13일')
   assert.equal(labels.streakDays(12), '12일')
   assert.equal(labels.stepCount(3, 11), '3 / 11')

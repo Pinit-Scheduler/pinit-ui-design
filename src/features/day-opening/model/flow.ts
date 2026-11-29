@@ -44,7 +44,8 @@ export type Flow = { steps: Step[]; at: number; shownProgress: number; picked: b
 
 export type Budget = { total: number; remaining: number; over: number; fits: boolean }
 
-export type BudgetChoice = 'defer' | 'shrink' | 'keep'
+/** 오늘 가능한가 화면이 그리는 것. `budget`은 켠 줄을 뺀 값이고 `changed`는 켠 줄이 지금 미룬 일과 다른지다. */
+export type BudgetView = { budget: Budget; rows: BudgetRow[]; list: boolean; changed: boolean }
 
 export type PickCatalogEntry = Pick<
   DraftItem,
@@ -185,56 +186,11 @@ export const budgetOf = (draft: Draft, remaining: number): Budget => {
   return { total, remaining, over: Math.max(0, total - remaining), fits: total <= remaining }
 }
 
-/** 중요도를 아는 것 가운데 가장 낮은 것(같으면 뒤). 모두 모르면 마지막. 미루지 않은 것이 하나면 null. */
-export const deferTarget = (draft: Draft): number | null => {
-  const active = activeItems(draft)
-  if (active.length <= 1) return null
-  let target: DraftItem | null = null
-  for (const item of active) {
-    if (item.importance === null) continue
-    if (target === null || (target.importance ?? 0) >= item.importance) target = item
-  }
-  return (target ?? active[active.length - 1]).taskId
-}
-
-/** 분이 가장 큰 것(같으면 앞). */
-export const shrinkTarget = (draft: Draft): number => {
-  const active = activeItems(draft)
-  let target = active[0]
-  for (const item of active) if (minutesOf(item) > minutesOf(target)) target = item
-  return target.taskId
-}
-
 const insertAfter = (flow: Flow, steps: Step[]): Step[] => [
   ...flow.steps.slice(0, flow.at + 1),
   ...steps,
   ...flow.steps.slice(flow.at + 1),
 ]
-
-/** 오늘 가능한가의 선택. `at`은 그대로 두고(띠의 계속이 넘긴다) 뒤에 필요한 단계를 넣는다. */
-export const applyBudgetChoice = (
-  flow: Flow,
-  draft: Draft,
-  choice: BudgetChoice,
-  remaining: number,
-): { flow: Flow; draft: Draft } => {
-  if (choice === 'defer') {
-    const target = deferTarget(draft)
-    if (target === null) return { flow, draft }
-    const items = draft.items.map((item) => (item.taskId === target ? { ...item, deferred: true } : item))
-    const next: Draft = { items, firstTaskId: draft.firstTaskId === target ? null : draft.firstTaskId }
-    const kept = flow.steps.filter((step, index) => index <= flow.at || !('taskId' in step) || step.taskId !== target)
-    const pruned: Flow = { ...flow, steps: kept }
-    const steps = budgetOf(next, remaining).fits ? pruned.steps : insertAfter(pruned, [{ kind: 'budget' }])
-    return { flow: withProgress({ ...flow, steps }), draft: next }
-  }
-  if (choice === 'shrink') {
-    const taskId = shrinkTarget(draft)
-    const steps = insertAfter(flow, [{ kind: 'done', taskId }, { kind: 'time', taskId }, { kind: 'budget' }])
-    return { flow: withProgress({ ...flow, steps }), draft }
-  }
-  return { flow, draft }
-}
 
 /** 오늘 가능한가의 한 줄. `minutes`는 고른 분, `deferred`는 켜졌는지, `locked`는 마지막 한 줄이라 켤 수 없는지. */
 export type BudgetRow = { taskId: number; title: string; minutes: number; deferred: boolean; locked: boolean }

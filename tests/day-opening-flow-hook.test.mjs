@@ -8,6 +8,7 @@ import { deferred, hookRunner, settle } from './support/hooks.mjs'
 import { loadModules } from './support/mocks.mjs'
 
 const modules = loadModules()
+const plain = (value) => JSON.parse(JSON.stringify(value))
 const model = (name) => modules(`src/features/day-opening/model/${name}.ts`)
 const labels = model('labels')
 
@@ -305,4 +306,151 @@ test('직접 쓰기의 글자마다 판을 새로 만들지 않고 확인하면 
   flow = render()
   assert.notEqual(flow.panel, before)
   assert.equal(flow.panel.rows[0].impact, '면접 준비')
+})
+
+/** 셋이 각 30분인 기록으로 남은 시간을 줄여 넘치게 한 R1. */
+const overToday = (remainingMinutes, deferredIds = []) => {
+  const items = [1, 2, 3].map((taskId, index) => ({
+    ...opening.items[0],
+    id: 10 + taskId,
+    taskId,
+    position: index,
+    taskTitle: `일 ${taskId}`,
+    plannedMinutes: 30,
+    deferred: deferredIds.includes(taskId),
+  }))
+  return { opening: { ...opening, items }, remainingMinutes }
+}
+const puts = (requests) => requests.filter((r) => r.method === 'PUT')
+
+test('넘치는 날 아무것도 켜지 않으면 그대로 해 보기, 둘을 켜면 2개 내일로 미루기이고 계속에서 R2 한 번', async () => {
+  const { render, requests } = setup(overToday(50))
+  render()
+  await settle()
+  let flow = render()
+  assert.equal(flow.step.kind, 'budget')
+  assert.equal(flow.cta.label, '그대로 해 보기')
+  assert.equal(flow.budgetView.list, true)
+  assert.equal(flow.budgetView.budget.over, 40)
+  flow.toggleDeferRow(1)
+  flow.toggleDeferRow(2)
+  flow = render()
+  assert.equal(flow.cta.label, '2개 내일로 미루기')
+  assert.equal(flow.budgetView.changed, true)
+  assert.equal(flow.budgetView.budget.fits, true, '켠 줄을 뺀 값으로 센다')
+  assert.equal(flow.panel.totalMinutes, 30, '판도 켜진 줄을 뺀다')
+  const before = puts(requests).length
+  flow.cta.run()
+  flow = render()
+  assert.equal(flow.band.title, labels.LABELS.budget.deferTitle)
+  assert.equal(flow.band.body, labels.deferBand(30))
+  assert.equal(puts(requests).length, before, '띠를 보이는 동안은 저장하지 않는다')
+  flow.cta.run()
+  flow = render()
+  assert.equal(puts(requests).length, before + 1)
+  const body = puts(requests).at(-1).body
+  assert.deepEqual(plain(body.items.map((entry) => entry.deferred)), [true, true, false])
+  assert.equal(flow.step.kind, 'first')
+})
+
+test('다시 넘쳐도 오늘 가능한가를 끼우지 않고 넘친 시간을 띠에 알린다', async () => {
+  const { render } = setup(overToday(20))
+  render()
+  await settle()
+  let flow = render()
+  flow.toggleDeferRow(1)
+  flow = render()
+  assert.equal(flow.cta.label, '1개 내일로 미루기')
+  flow.cta.run()
+  flow = render()
+  assert.equal(flow.band.body, labels.deferOverBand(60, 40))
+  flow.cta.run()
+  assert.equal(render().step.kind, 'first')
+})
+
+test('마지막 한 줄은 켜지지 않고 켠 줄을 다시 끄면 그대로 해 보기로 돌아온다', async () => {
+  const { render } = setup(overToday(50))
+  render()
+  await settle()
+  let flow = render()
+  flow.toggleDeferRow(1)
+  flow.toggleDeferRow(2)
+  flow.toggleDeferRow(3)
+  flow = render()
+  assert.deepEqual(plain(flow.selection.defer), [1, 2])
+  flow.toggleDeferRow(1)
+  flow.toggleDeferRow(2)
+  flow = render()
+  assert.equal(flow.budgetView.changed, false)
+  assert.equal(flow.cta.label, '그대로 해 보기')
+})
+
+test('바꾸지 않고 넘치면 그대로 해 보기 띠를 거쳐 저장 없이 넘어간다', async () => {
+  const { render, requests } = setup(overToday(50))
+  render()
+  await settle()
+  let flow = render()
+  const before = puts(requests).length
+  flow.cta.run()
+  flow = render()
+  assert.equal(flow.band.title, labels.LABELS.budget.keepTitle)
+  flow.cta.run()
+  assert.equal(render().step.kind, 'first')
+  assert.equal(puts(requests).length, before)
+})
+
+test('이미 미룬 일이 있고 시간 안이면 목록을 보이고 계속, 다시 넣으면 확인', async () => {
+  const { render, requests } = setup(overToday(100, [3]))
+  render()
+  await settle()
+  let flow = render()
+  assert.equal(flow.budgetView.list, true)
+  assert.equal(flow.budgetView.budget.fits, true)
+  assert.equal(flow.cta.label, '계속')
+  const before = puts(requests).length
+  flow.cta.run()
+  assert.equal(render().step.kind, 'first', '띠 없이 넘어간다')
+  assert.equal(puts(requests).length, before)
+
+  const again = setup(overToday(100, [3]))
+  again.render()
+  await settle()
+  flow = again.render()
+  flow.toggleDeferRow(3)
+  flow = again.render()
+  assert.equal(flow.cta.label, labels.LABELS.common.confirm)
+  flow.cta.run()
+  flow = again.render()
+  assert.equal(flow.band.title, labels.LABELS.budget.undeferTitle)
+  flow.cta.run()
+  assert.deepEqual(plain(puts(again.requests).at(-1).body.items.map((entry) => entry.deferred)), [false, false, false])
+})
+
+test('줄이기는 켜 둔 미루기를 저장하고 그 일의 어디까지로 간다', async () => {
+  const { render, requests } = setup(overToday(50))
+  render()
+  await settle()
+  let flow = render()
+  const before = puts(requests).length
+  flow.toggleDeferRow(1)
+  flow = render()
+  flow.shrink(2)
+  flow = render()
+  assert.equal(puts(requests).length, before + 1)
+  assert.deepEqual(plain(puts(requests).at(-1).body.items.map((entry) => entry.deferred)), [true, false, false])
+  assert.deepEqual(plain(flow.step), { kind: 'done', taskId: 2 })
+  assert.equal(flow.band, null, '띠 없이 들어간다')
+})
+
+test('시간 안이고 미룬 일이 없으면 목록 없이 계속, budgetView는 그 단계에서만 있다', async () => {
+  const { render } = setup(overToday(100))
+  render()
+  await settle()
+  let flow = render()
+  assert.equal(flow.budgetView.list, false)
+  assert.equal(flow.cta.label, '계속')
+  flow.cta.run()
+  flow = render()
+  assert.equal(flow.step.kind, 'first')
+  assert.equal(flow.budgetView, null)
 })
