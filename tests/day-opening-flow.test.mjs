@@ -246,3 +246,73 @@ test('단계 세기는 진행 어림과 같고 마무리에서 N = M', () => {
   const last = flow.stepCountOf(f)
   assert.equal(last.n, last.m)
 })
+
+const pickedFlow = (draft, extra = {}) => flow.afterPick(advanceTo(flow.startFlow(ctx()), 'pick'), draft, ctx(extra))
+const at = (f, label) => {
+  let next = f
+  while (kinds(next)[next.at] !== label) {
+    const after = flow.advance(next)
+    assert.notEqual(after.at, next.at, label + '에 닿지 못했다')
+    next = after
+  }
+  return next
+}
+
+test('처음과 이어 하기의 고르기에서는 돌아갈 곳이 없다', () => {
+  assert.equal(flow.previousIndex(flow.startFlow(ctx()), { items: [], firstTaskId: null }), null)
+  const draft = { items: [item(1)], firstTaskId: null }
+  const resumed = flow.resumeFlow(draft, ctx())
+  assert.equal(kinds(resumed)[resumed.at], 'why:1')
+  const back = flow.goBack(resumed, draft)
+  assert.equal(flow.current(back).kind, 'pick')
+  assert.equal(flow.previousIndex(back, draft), null)
+})
+
+test('할 일마다의 단계를 한 칸씩 돌아간다', () => {
+  const draft = { items: [item(1), item(2)], firstTaskId: null }
+  let f = at(pickedFlow(draft), 'why:2')
+  const seen = []
+  while (flow.previousIndex(f, draft) !== null) {
+    f = flow.goBack(f, draft)
+    seen.push(kinds(f)[f.at])
+  }
+  assert.deepEqual(seen, ['time:1', 'done:1', 'why:1', 'pick', 'intro'])
+})
+
+test('미룬 일의 단계와 동의는 건너뛴다', () => {
+  const draft = { items: [item(1), item(2), item(3, { deferred: true })], firstTaskId: null }
+  const atBudget = at(pickedFlow({ items: [item(1), item(2), item(3)], firstTaskId: null }, { askConsent: true }), 'budget')
+  assert.equal(kinds(flow.goBack(atBudget, draft))[flow.goBack(atBudget, draft).at], 'time:2')
+  const atWhy = at(pickedFlow({ items: [item(1), item(2), item(3)], firstTaskId: null }, { askConsent: true }), 'why:1')
+  const back = flow.goBack(atWhy, draft)
+  assert.equal(flow.current(back).kind, 'pick')
+  const first = at(atBudget, 'first')
+  assert.equal(kinds(flow.goBack(first, draft))[flow.goBack(first, draft).at], 'budget')
+})
+
+test('마무리에서는 돌아가지 않는다', () => {
+  const draft = { items: [item(1)], firstTaskId: null }
+  const finish = advanceTo(pickedFlow(draft), 'finish')
+  assert.equal(flow.previousIndex(finish, draft), null)
+  assert.equal(flow.goBack(finish, draft), finish)
+})
+
+test('돌아가면 막대와 단계 세기가 줄고, 다시 앞으로 가면 끼워 넣기 규칙대로', () => {
+  const draft = { items: [item(1), item(2)], firstTaskId: null }
+  const f = at(pickedFlow(draft), 'why:2')
+  const p2 = flow.progressOf(f)
+  const back = flow.goBack(f, draft)
+  assert.ok(flow.progressOf(back) < p2)
+  assert.equal(flow.stepCountOf(back).n, flow.stepCountOf(f).n - 1)
+  assert.equal(flow.progressOf(flow.advance(back)), p2)
+})
+
+test('돌아가도 입력을 바꾸지 않는다', () => {
+  const draft = { items: [item(1), item(2)], firstTaskId: null }
+  const f = at(pickedFlow(draft), 'why:2')
+  const before = plain(f)
+  const draftBefore = plain(draft)
+  flow.goBack(f, draft)
+  assert.deepEqual(plain(f), before)
+  assert.deepEqual(plain(draft), draftBefore)
+})

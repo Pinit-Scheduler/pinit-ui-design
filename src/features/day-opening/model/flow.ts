@@ -99,6 +99,29 @@ export const current = (flow: Flow): Step => flow.steps[flow.at]
 export const advance = (flow: Flow): Flow =>
   withProgress({ ...flow, at: Math.min(flow.at + 1, flow.steps.length - 1) })
 
+/**
+ * 지금 차례보다 앞에서 가장 가까운 돌아갈 단계의 자리. 없으면 null.
+ * 마무리에서는 돌아가지 않고, 동의와 미룬 일의 할 일 단계는 건너뛴다.
+ */
+export const previousIndex = (flow: Flow, draft: Draft): number | null => {
+  if (flow.steps[flow.at]?.kind === 'finish') return null
+  for (let index = flow.at - 1; index >= 0; index -= 1) {
+    const step = flow.steps[index]
+    if (step.kind === 'consent') continue
+    if ('taskId' in step && draft.items.some((item) => item.taskId === step.taskId && item.deferred)) continue
+    return index
+  }
+  return null
+}
+
+/** 한 단계 돌아간다. 돌아갈 곳이 없으면 그대로. 막대와 "N / M"은 그 자리 값으로 줄어든다. */
+export const goBack = (flow: Flow, draft: Draft): Flow => {
+  const index = previousIndex(flow, draft)
+  if (index === null) return flow
+  const back = { ...flow, at: index }
+  return { ...back, shownProgress: rawProgress(back) }
+}
+
 export const activeItems = (draft: Draft): DraftItem[] => draft.items.filter((item) => !item.deferred)
 
 export const minutesOf = (item: DraftItem): number => item.plannedMinutes ?? item.defaultMinutes
