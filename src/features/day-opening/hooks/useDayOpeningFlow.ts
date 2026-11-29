@@ -31,6 +31,8 @@ import {
   deferChanged,
   deferredIds,
   draftFromOpening,
+  goBack as flowGoBack,
+  previousIndex,
   progressOf,
   reopenFlow,
   resumeFlow,
@@ -99,6 +101,8 @@ export type Session = {
   ctx: FlowContext
   catalog: PickCatalogEntry[]
   finished: boolean
+  /** 이번 흐름에서 확인한 어제 다짐의 결과. 돌아오면 고른 채로 보이고, 다시 확인하면 바뀐 것만 보낸다. */
+  yesterdayAnswers: Record<number, Exclude<Outcome, 'NONE'>>
 }
 
 /** 지금 계정의 저장 줄. 보내기 전에 계정을 다시 보아 로그아웃·다른 계정 로그인 뒤에는 쌓인 것을 보내지 않는다. */
@@ -173,6 +177,8 @@ const selectionFor = (session: Session): Selection => {
       return { ...EMPTY_SELECTION, defer: deferredIds(session.draft) }
     case 'first':
       return { ...EMPTY_SELECTION, first: session.draft.firstTaskId }
+    case 'yesterday':
+      return { ...EMPTY_SELECTION, yesterday: session.yesterdayAnswers }
     default:
       return EMPTY_SELECTION
   }
@@ -191,7 +197,7 @@ export const sessionFrom = (today: DayOpeningToday): Session => {
   const opening = today.opening
   if (!opening) {
     const draft: Draft = { items: [], firstTaskId: null }
-    return { today, flow: startFlow(ctx), draft, ctx, catalog: catalogOf(today, draft), finished: false }
+    return { today, flow: startFlow(ctx), draft, ctx, catalog: catalogOf(today, draft), finished: false, yesterdayAnswers: {} }
   }
   const base = draftFromOpening(opening.items, opening.firstTaskId, catalogOf(today, { items: [], firstTaskId: null }))
   const flow = resumeFlow(base, ctx)
@@ -203,6 +209,7 @@ export const sessionFrom = (today: DayOpeningToday): Session => {
     ctx: { ...ctx, askConsent: false },
     catalog: catalogOf(today, base),
     finished,
+    yesterdayAnswers: {},
   }
 }
 
@@ -505,11 +512,14 @@ export const useDayOpeningFlow = (dayKey: string) => {
           enabled: chosen.length > 0,
           secondary: { label: LABELS.yesterday.skip, onClick: () => goNext(session) },
           run: () => {
+            // 이미 보낸 결과와 같은 항목은 다시 보내지 않는다(돌아와 하나만 바꿨을 때).
             for (const [itemId, outcome] of chosen) {
+              if (session.yesterdayAnswers[Number(itemId)] === outcome) continue
               saveOutcome(Number(itemId), { outcome, via: 'NEXT_MORNING' }).catch((error: unknown) =>
                 addToast(getRequestFailureMessage(error, LABELS.completionSheet.failed), 'error'),
               )
             }
+            setSession({ ...session, yesterdayAnswers: { ...selection.yesterday } })
             setBand({ tone: 'good', title: LABELS.yesterday.bandTitle, body: LABELS.yesterday.bandBody })
           },
         }
@@ -671,6 +681,14 @@ export const useDayOpeningFlow = (dayKey: string) => {
     enter({ ...session, ...result })
   }
 
+  /** 저장하지 않고 한 단계 돌아간다. 띠·거절 문구·선택을 비우고 그 단계의 저장된 답을 고른 채 들어간다. */
+  const canGoBack = session !== null && previousIndex(session.flow, session.draft) !== null && finish.status !== 'finishing' && !busy
+  const goBack = () => {
+    if (!session || !canGoBack) return
+    setRejection(null)
+    enter({ ...session, flow: flowGoBack(session.flow, session.draft) })
+  }
+
   // 판은 흐름의 지금 답에서 계산한다. 값이 바뀔 때만 새 판(화면은 판이 바뀐 것을 보고 새로 들어간 칸을 밝힌다).
   const confirmed = band !== null
   // 확인하기 전에는 판에 글을 보이지 않으니, 직접 쓰기의 글자마다 판을 새로 만들지 않는다.
@@ -720,6 +738,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
     budgetView,
     toggleDeferRow,
     shrink,
+    canGoBack,
+    goBack,
     cta,
     begin,
     enter,

@@ -146,3 +146,13 @@ test('띠가 떠 있으면 줄과 줄이기를 누를 수 없다', () => {
   const out = html(BudgetStep, budgetProps(view, { locked: true }))
   assert.equal(count(out, 'disabled=""'), 5)
 })
+
+test('위 막대는 돌아갈 곳이 있을 때만 ←를 그린다', () => {
+  const props = { progress: 40, count: { n: 2, m: 5 }, streak: 3, onClose() {}, saveFailed: false, onRetry() {} }
+  const withBack = renderToStaticMarkup(React.createElement(FlowTopBar, { ...props, onBack() {} }))
+  const back = withBack.indexOf(`aria-label="${labels.LABELS.topBar.back}"`)
+  assert.ok(back >= 0 && back < withBack.indexOf(`aria-label="${labels.LABELS.topBar.close}"`), '←가 그만하기보다 앞에 온다')
+  assert.match(withBack, /data-icon="back"/)
+  const without = renderToStaticMarkup(React.createElement(FlowTopBar, { ...props, onBack: null }))
+  assert.equal(without.includes(labels.LABELS.topBar.back), false)
+})

@@ -63,6 +63,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--workspace-ink);
 }
+.day-opening__back,
 .day-opening__close {
   display: grid;
   place-items: center;
@@ -518,6 +519,7 @@
 .day-opening__free:focus-visible,
 .day-opening__opt:focus-visible,
 .day-opening__cta:focus-visible,
+.day-opening__back:focus-visible,
 .day-opening__close:focus-visible,
 .day-opening__chip:focus-visible,
 .day-opening__mini:focus-visible,

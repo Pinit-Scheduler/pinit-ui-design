@@ -354,6 +354,7 @@ const DayOpeningPage = () => {
         progress={flow.progress}
         count={flow.count}
         streak={streakShown}
+        onBack={flow.canGoBack ? flow.goBack : null}
         onClose={close}
         saveFailed={flow.saveFailed}
         onRetry={flow.retrySave}

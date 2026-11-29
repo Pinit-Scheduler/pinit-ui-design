@@ -101,6 +101,8 @@ const render = (step, extra = {}) => {
     rejection: null,
     saveFailed: false,
     retrySave() {},
+    canGoBack: false,
+    goBack() {},
     progress: 50,
     count: { n: 5, m: 11 },
     cta: { label: '확인', enabled: false, run() {}, secondary: null },
