@@ -109,8 +109,6 @@ export const LABELS = {
   finish: {
     title: '오늘은 이거 해 봐요!',
     donePrefix: '끝: ',
-    whyPrefix: '왜: ',
-    emptyValue: '-',
     deferredHeader: '내일로 미룬 일',
     startFirst: '첫 일 시작하기',
     toPlan: '하루 계획에 배치하기',

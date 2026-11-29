@@ -37,9 +37,21 @@ test('흐름 배치는 container query 두 단계로만 바뀐다', () => {
   for (const value of ['grid-template-columns: minmax(0, 1fr) 360px', 'position: sticky', 'top: 16px', 'max-width: 640px']) {
     assert.ok(desktop[0].body.includes(value), `1024 블록에 ${value}`)
   }
-  for (const value of ['max-width: 720px', 'repeat(6, 1fr)', 'min-width: 160px']) {
+  // 640 이상은 스크롤 상자를 좁히지 않고 안의 칸만 672px(= 720 − 여백 24 × 2)로 가운데 둔다.
+  for (const value of ['grid-template-columns: minmax(0, 672px)', 'justify-content: center', 'repeat(6, 1fr)', 'min-width: 160px']) {
     assert.ok(tablet[0].body.includes(value), `640 블록에 ${value}`)
   }
+  assert.ok(!css.includes('max-width: 720px'), '스크롤 상자를 좁히지 않는다')
   const base = outside(css, [...tablet, ...desktop].sort((a, b) => a.start - b.start))
   assert.ok(base.includes('repeat(3, 1fr)'), '기본에 시간 칩 세 칸')
+})
+
+test('단추 띠는 폰에서만 아래에 붙고 넓으면 질문 바로 아래에 있다', () => {
+  const tablet = blocks(css, '@container day-opening (min-width: 640px)')
+  const desktop = blocks(css, '@container day-opening (min-width: 1024px)')
+  const base = outside(css, [...tablet, ...desktop].sort((a, b) => a.start - b.start))
+  const rule = (source, selector) => blocks(source, `${selector} {`).map((block) => block.body).join('\n')
+  assert.match(rule(base, '\n.day-opening__foot'), /position: sticky;[\s\S]*bottom: 0;/, '폰은 아래에 붙는다')
+  assert.match(rule(tablet[0].body, '.day-opening__foot--good'), /position: static;/, '640 이상은 붙지 않는다')
+  assert.ok(!/\.day-opening__foot[^{]*\{[^}]*position: sticky/.test(desktop[0].body), '1024 블록이 다시 붙이지 않는다')
 })

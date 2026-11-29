@@ -7,6 +7,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 import { requireFrom } from './support/errors.mjs'
+import { hookRunner } from './support/hooks.mjs'
 import { loadModules } from './support/mocks.mjs'
 
 const load = loadModules()
@@ -210,4 +211,38 @@ test('판은 지금 줄·넘침·접힘을 그린다', () => {
   const empty = drawPanel(panel.planPanelView(input({ items: [], firstTaskId: null })))
   assert.ok(empty.includes('고른 할 일이 여기에 쌓여요.'))
   assert.ok(!empty.includes('<li'))
+})
+
+test('폰의 오늘 계획 줄은 마무리에 들어서면 늘 펼친다', () => {
+  const h = hookRunner()
+  const source = readFileSync(new URL('../src/features/day-opening/hooks/usePlanOpen.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
+  const module = { exports: {} }
+  vm.runInNewContext(outputText, { module, exports: module.exports, require: requireFrom({ react: h.react }) })
+  const { usePlanOpen } = module.exports
+  let atFinish = false
+  const render = () => h.render(() => usePlanOpen(atFinish))
+
+  assert.equal(render()[0], false, '처음에는 접혀 있다')
+  render()[1](true)
+  assert.equal(render()[0], true, '사용자가 펼친다')
+  render()[1](false)
+  assert.equal(render()[0], false)
+  atFinish = true
+  assert.equal(render()[0], true, '마무리에 들어서면 펼친다')
+  render()[1](false)
+  assert.equal(render()[0], false, '마무리 안에서는 사용자가 접을 수 있다')
+  atFinish = false
+  assert.equal(render()[0], false, '마무리를 떠나도 그대로')
+  atFinish = true
+  assert.equal(render()[0], true, '다시 마무리에 들어서면 또 펼친다')
+
+  // 마친 날을 다시 열면 흐름이 처음부터 마무리일 수 있다.
+  const revisit = hookRunner()
+  const hook = (() => {
+    const m = { exports: {} }
+    vm.runInNewContext(outputText, { module: m, exports: m.exports, require: requireFrom({ react: revisit.react }) })
+    return m.exports.usePlanOpen
+  })()
+  assert.equal(revisit.render(() => hook(true))[0], true, '마무리로 열린 날도 펼친다')
 })

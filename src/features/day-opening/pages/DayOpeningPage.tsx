@@ -24,6 +24,7 @@ import WarmupStep from '../components/steps/WarmupStep'
 import YesterdayStep from '../components/steps/YesterdayStep'
 import { useDayKey } from '../hooks/useDayOpeningToday'
 import { useDayOpeningFlow, type Session } from '../hooks/useDayOpeningFlow'
+import { usePlanOpen } from '../hooks/usePlanOpen'
 import { activeItems, budgetOf } from '../model/flow'
 import { keyIntent } from '../model/keys'
 import { calibrationChips, disclosureFor, LABELS } from '../model/labels'
@@ -71,8 +72,8 @@ const DayOpeningPage = () => {
   const bodyRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const pinRef = useRef<HTMLSpanElement>(null)
-  /** 폰에서 오늘 계획 줄을 펼쳤는지. 넓은 화면에서는 판이 늘 펼쳐 있다. */
-  const [planOpen, setPlanOpen] = useState(false)
+  /** 폰에서 오늘 계획 줄을 펼쳤는지(마무리에서는 늘 펼친다). 넓은 화면에서는 판이 늘 펼쳐 있다. */
+  const [planOpen, setPlanOpen] = usePlanOpen(step?.kind === 'finish')
   const { addToast } = useToast()
   const { upsertSchedule, setActiveSchedule } = useScheduleCache()
   const finish = flow.finish

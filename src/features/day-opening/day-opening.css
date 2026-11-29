@@ -4,7 +4,7 @@
  *
  * 배치는 흐름 루트의 폭(container `day-opening`)으로 정한다. 기본은 폰(한 칸, 오늘 계획은 위의 접이식 줄),
  * 640px 이상은 가운데 한 칸(질문 아래 계획 카드), 1024px 이상은 질문과 오늘 계획 두 칸이다.
- * 스크롤은 `.day-opening__body` 하나가 하고, 단추 띠는 질문 칸 아래에 붙어 있다(sticky).
+ * 스크롤은 `.day-opening__body` 하나가 한다. 단추 띠는 폰에서만 아래에 붙고(sticky), 넓으면 질문 바로 아래에 있다.
  */
 
 .day-opening {
@@ -580,7 +580,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 아래 단추 띠: 질문 칸 안에서 아래에 붙는다. 폰은 화면 끝까지 닿는 띠, 넓으면 바탕 위 단추 줄(초록 띠는 둥근 상자). */
+/* 아래 단추 띠: 폰은 질문 칸 아래 끝에 붙는 화면 폭의 띠(sticky). 넓으면 질문 바로 아래 단추 줄(초록 띠는 둥근 상자). */
 .day-opening__foot {
   position: sticky;
   bottom: 0;
@@ -697,31 +697,33 @@
   pointer-events: none;
 }
 
-/* 640px 이상: 가운데 한 칸. 판은 질문과 단추 띠 아래의 카드이고 늘 펼쳐 있다. */
+/*
+ * 640px 이상: 가운데 한 칸(672px). 스크롤 상자는 화면 폭 그대로라 옆 여백에서도 굴려 스크롤된다.
+ * 단추 띠는 질문 바로 아래에 있고(아래에 붙지 않는다), 판은 그 아래의 카드이며 늘 펼쳐 있다.
+ */
 @container day-opening (min-width: 640px) {
   .day-opening__body {
+    grid-template-columns: minmax(0, 672px);
     grid-template-rows: none;
+    justify-content: center;
     align-content: start;
-    width: 100%;
-    max-width: 720px;
-    margin-inline: auto;
-    padding: 24px 24px 0;
+    padding: 24px;
   }
   .day-opening__aside {
     order: 0;
-    margin-bottom: 24px;
   }
   .day-opening__chips-grid {
     grid-template-columns: repeat(6, 1fr);
   }
   .day-opening__foot,
   .day-opening__foot--good {
-    margin: auto 0 0;
+    position: static;
+    margin: 0;
     border: 0;
-    background: var(--workspace-bg);
+    background: none;
   }
   .day-opening__foot-inner {
-    padding: 0 0 24px;
+    padding: 0;
   }
   .day-opening__foot--good .day-opening__band-text {
     padding: 14px 16px;
@@ -741,10 +743,8 @@
 @container day-opening (min-width: 1024px) {
   .day-opening__body {
     grid-template-columns: minmax(0, 1fr) 360px;
-    align-content: stretch;
     gap: 24px;
-    max-width: none;
-    padding: 28px 32px 0;
+    padding: 28px 32px;
   }
   .day-opening__main {
     width: 100%;
@@ -756,10 +756,6 @@
     position: sticky;
     top: 16px;
     align-self: start;
-    margin-bottom: 28px;
-  }
-  .day-opening__foot-inner {
-    padding-bottom: 28px;
   }
   .day-opening__card h1 {
     font-size: 26px;
