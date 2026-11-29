@@ -107,7 +107,12 @@ const DayOpeningPage = () => {
   }, [location.state, navigate])
 
   // 뒤로 키는 한 단계 뒤로. 떠나는 길은 모두 exit를 지나 막아 주는 기록을 먼저 걷는다.
-  const { exit } = useStepBackGuard({ canGoBack: flow.canGoBack, onBack: flow.goBack, onLeave: closeNow })
+  const { exit } = useStepBackGuard({
+    canGoBack: flow.canGoBack,
+    hasPrevious: flow.hasPreviousStep,
+    onBack: flow.goBack,
+    onLeave: closeNow,
+  })
   const close = useCallback(() => exit(closeNow), [exit, closeNow])
 
   /** 첫 일 시작하기: 오늘 일정이 있으면 시작하고 오늘 화면으로, 없으면 오늘 화면을 배경으로 작업 상세를 연다. */

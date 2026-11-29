@@ -102,6 +102,7 @@ const render = (step, extra = {}) => {
     saveFailed: false,
     retrySave() {},
     canGoBack: false,
+    hasPreviousStep: false,
     goBack() {},
     progress: 50,
     count: { n: 5, m: 11 },

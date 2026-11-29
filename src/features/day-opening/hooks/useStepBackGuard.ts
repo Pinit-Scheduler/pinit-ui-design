@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { guardAction, isGuarded, withGuard } from '../model/backGuard'
 
-type Options = { canGoBack: boolean; onBack: () => void; onLeave: () => void }
+type Options = { canGoBack: boolean; hasPrevious: boolean; onBack: () => void; onLeave: () => void }
 
 /**
  * 돌아갈 단계가 있으면 같은 주소에 기록 하나를 쌓아, 뒤로 키가 화면을 떠나지 않고 한 단계 돌아가게 한다.
  * 떠나는 길은 `exit(run)`을 지난다: 기록이 있으면 먼저 걷어 내고 그 POP 뒤에 `run`을 한다.
  */
-export const useStepBackGuard = ({ canGoBack, onBack, onLeave }: Options): { exit: (run: () => void) => void } => {
+export const useStepBackGuard = ({ canGoBack, hasPrevious, onBack, onLeave }: Options): { exit: (run: () => void) => void } => {
   const location = useLocation()
   const navigate = useNavigate()
   const navigationType = useNavigationType()
@@ -33,8 +33,9 @@ export const useStepBackGuard = ({ canGoBack, onBack, onLeave }: Options): { exi
     if (changed) pushedRef.current = null
     if (leftRef.current && pendingRef.current === null) return
     const popped = changed && previous !== null && navigationType === 'POP' && previous.guarded && !guarded
-    const action = guardAction({ guarded, popped, canGoBack, exiting: pendingRef.current !== null })
-    if (action === 'push') {
+    const action = guardAction({ guarded, popped, canGoBack, hasPrevious, exiting: pendingRef.current !== null })
+    // hold(저장 중의 뒤로 키)는 단계를 바꾸지 않고 빠진 기록만 다시 쌓는다.
+    if (action === 'push' || action === 'hold') {
       if (pushedRef.current === location.key) return
       pushedRef.current = location.key
       navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { state: withGuard(location.state) })

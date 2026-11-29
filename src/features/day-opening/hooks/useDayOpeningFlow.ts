@@ -681,8 +681,10 @@ export const useDayOpeningFlow = (dayKey: string) => {
     enter({ ...session, ...result })
   }
 
+  /** 앞 단계가 있는지. 저장 중이라 지금 돌아갈 수 없어도 참이다(뒤로 키는 그때 흐름을 떠나지 않는다). */
+  const hasPreviousStep = session !== null && previousIndex(session.flow, session.draft) !== null
   /** 저장하지 않고 한 단계 돌아간다. 띠·거절 문구·선택을 비우고 그 단계의 저장된 답을 고른 채 들어간다. */
-  const canGoBack = session !== null && previousIndex(session.flow, session.draft) !== null && finish.status !== 'finishing' && !busy
+  const canGoBack = hasPreviousStep && finish.status !== 'finishing' && !busy
   const goBack = () => {
     if (!session || !canGoBack) return
     setRejection(null)
@@ -739,6 +741,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
     toggleDeferRow,
     shrink,
     canGoBack,
+    hasPreviousStep,
     goBack,
     cta,
     begin,

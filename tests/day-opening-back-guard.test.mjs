@@ -17,20 +17,23 @@ test('기록 표시', () => {
 })
 
 test('guardAction 표', () => {
+  // g=guarded, p=popped, c=canGoBack, h=hasPrevious, e=exiting
   const rows = [
-    [false, false, true, false, 'push'],
-    [true, false, true, false, null],
-    [false, false, false, false, null],
-    [false, true, true, false, 'back'],
-    [false, true, false, false, 'leave'],
-    [false, true, true, true, 'exit'],
-    [false, false, true, true, null],
+    [false, false, true, true, false, 'push'],
+    [true, false, true, true, false, null],
+    [false, false, false, false, false, null],
+    [false, true, true, true, false, 'back'],
+    [false, true, false, false, false, 'leave'],
+    [false, true, true, true, true, 'exit'],
+    [false, false, true, true, true, null],
+    [false, true, false, true, false, 'hold'],
+    [false, true, false, true, true, 'exit'],
   ]
-  for (const [guarded, popped, canGoBack, exiting, expected] of rows) {
+  for (const [guarded, popped, canGoBack, hasPrevious, exiting, expected] of rows) {
     assert.equal(
-      guard.guardAction({ guarded, popped, canGoBack, exiting }),
+      guard.guardAction({ guarded, popped, canGoBack, hasPrevious, exiting }),
       expected,
-      `g=${guarded} p=${popped} c=${canGoBack} e=${exiting}`,
+      `g=${guarded} p=${popped} c=${canGoBack} h=${hasPrevious} e=${exiting}`,
     )
   }
 })
