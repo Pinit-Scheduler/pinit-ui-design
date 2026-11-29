@@ -12,6 +12,7 @@ import Celebration from '../components/Celebration'
 import FinishStep from '../components/steps/FinishStep'
 import FeedbackFooter from '../components/FeedbackFooter'
 import FlowTopBar from '../components/FlowTopBar'
+import PlanPanel from '../components/PlanPanel'
 import BudgetStep from '../components/steps/BudgetStep'
 import ChoiceStep from '../components/steps/ChoiceStep'
 import ConsentStep from '../components/steps/ConsentStep'
@@ -27,6 +28,7 @@ import { activeItems, budgetOf } from '../model/flow'
 import { keyIntent } from '../model/keys'
 import { calibrationChips, disclosureFor, LABELS } from '../model/labels'
 import { focusFromDraft, focusSearch } from '../model/planFocus'
+import { filledKeys, PANEL_FILL_MS, type PlanPanelView } from '../model/planPanel'
 import { closeAction } from '../model/today'
 import { PLAN_PATH, TODAY_PATH } from '../paths'
 import '../day-opening.css'
@@ -35,7 +37,7 @@ type Card = { key: string; element: ReactElement; phase: 'in' | 'out' }
 
 const budgetFor = (session: Session) => budgetOf(session.draft, session.today.remainingMinutes)
 
-/** 연속 숫자가 오르기 전에 기다리는 시간(배지가 튀어나온 뒤). */
+/** 연속 숫자가 오르기 전에 기다리는 시간. */
 const STREAK_BUMP_DELAY_MS = 700
 const STARTABLE = new Set(['NOT_STARTED', 'SUSPENDED'])
 
@@ -65,7 +67,12 @@ const DayOpeningPage = () => {
   const location = useLocation()
   const flow = useDayOpeningFlow(dayKey)
   const { session, step, item, selection, setSelection, band, cta } = flow
+  const rootRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
+  const pinRef = useRef<HTMLSpanElement>(null)
+  /** 폰에서 오늘 계획 줄을 펼쳤는지. 넓은 화면에서는 판이 늘 펼쳐 있다. */
+  const [planOpen, setPlanOpen] = useState(false)
   const { addToast } = useToast()
   const { upsertSchedule, setActiveSchedule } = useScheduleCache()
   const finish = flow.finish
@@ -146,9 +153,25 @@ const DayOpeningPage = () => {
 
   useEffect(() => {
     if (cardKey === 'none') return
+    if (bodyRef.current) bodyRef.current.scrollTop = 0
     const heading = stageRef.current?.querySelector<HTMLElement>('.day-opening__card[data-phase="in"] h1')
     heading?.focus({ preventScroll: true })
   }, [cardKey])
+
+  // 판에 값이 새로 들어간 칸을 잠깐 밝힌다. 판이 바뀐 렌더에서 앞 판과 견주고(흐름을 처음 그릴 때는 견주지 않는다),
+  // PANEL_FILL_MS 뒤 비운다. 움직임 줄이기에서는 늘 비어 있다.
+  const panel = flow.panel
+  const [seen, setSeen] = useState<{ panel: PlanPanelView; live: boolean }>({ panel, live: Boolean(session) })
+  const [filled, setFilled] = useState<string[]>([])
+  if (seen.panel !== panel) {
+    setSeen({ panel, live: Boolean(session) })
+    setFilled(seen.live && session && !prefersReducedMotion() ? filledKeys(seen.panel, panel) : [])
+  }
+  useEffect(() => {
+    if (filled.length === 0) return
+    const timer = setTimeout(() => setFilled([]), PANEL_FILL_MS)
+    return () => clearTimeout(timer)
+  }, [filled])
 
   const locked = band !== null
   const today = session?.today
@@ -266,7 +289,6 @@ const DayOpeningPage = () => {
           <FinishStep
             draft={session.draft}
             streak={streakShown}
-            celebrate={celebrating}
             onReopen={finish.status === 'done' && !finish.celebrate ? () => void flow.reopen() : null}
             reopenBusy={flow.busy}
           />
@@ -319,52 +341,65 @@ const DayOpeningPage = () => {
   const chipLabels = chips && item ? calibrationChips(chips.values[0], chips.values[1], item.calibrationFactor ?? 1) : null
 
   return (
-    <div className="day-opening">
-      <div className="day-opening__column">
-        <FlowTopBar
-          progress={flow.progress}
-          count={flow.count}
-          streak={streakShown}
-          onClose={close}
-          saveFailed={flow.saveFailed}
-          onRetry={flow.retrySave}
-        />
-        <div className="day-opening__stage" ref={stageRef}>
-          {cards.map((card) => (
-            <section key={card.key} className="day-opening__card" data-phase={card.phase} aria-hidden={card.phase === 'out' || undefined}>
-              {card.element}
-            </section>
-          ))}
+    <div className="day-opening" ref={rootRef}>
+      <FlowTopBar
+        progress={flow.progress}
+        count={flow.count}
+        streak={streakShown}
+        onClose={close}
+        saveFailed={flow.saveFailed}
+        onRetry={flow.retrySave}
+      />
+      <div className="day-opening__body" ref={bodyRef}>
+        <div className="day-opening__main">
+          <div className="day-opening__stage" ref={stageRef}>
+            {cards.map((card) => (
+              <section key={card.key} className="day-opening__card" data-phase={card.phase} aria-hidden={card.phase === 'out' || undefined}>
+                {card.element}
+              </section>
+            ))}
+          </div>
+          <FeedbackFooter
+            tone={shownBand ? shownBand.tone : flow.rejection ? 'miss' : 'none'}
+            title={shownBand?.title}
+            body={shownBand?.body}
+            error={flow.rejection}
+            extra={
+              chips && chipLabels ? (
+                <div className="day-opening__mini-row">
+                  {chips.values.map((value, index) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className="day-opening__mini"
+                      aria-pressed={selection.bandMinutes === value}
+                      onClick={() => setSelection((previous) => ({ ...previous, bandMinutes: value }))}
+                    >
+                      {chipLabels[index]}
+                    </button>
+                  ))}
+                </div>
+              ) : null
+            }
+            ctaLabel={footerCta.label}
+            ctaEnabled={footerCta.enabled}
+            onCta={footerCta.run}
+            secondary={atFinish ? footerSecondary : band ? null : cta.secondary}
+          />
         </div>
-        {celebrating && atFinish && <Celebration />}
-        <FeedbackFooter
-          tone={shownBand ? shownBand.tone : flow.rejection ? 'miss' : 'none'}
-          title={shownBand?.title}
-          body={shownBand?.body}
-          error={flow.rejection}
-          extra={
-            chips && chipLabels ? (
-              <div className="day-opening__mini-row">
-                {chips.values.map((value, index) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className="day-opening__mini"
-                    aria-pressed={selection.bandMinutes === value}
-                    onClick={() => setSelection((previous) => ({ ...previous, bandMinutes: value }))}
-                  >
-                    {chipLabels[index]}
-                  </button>
-                ))}
-              </div>
-            ) : null
-          }
-          ctaLabel={footerCta.label}
-          ctaEnabled={footerCta.enabled}
-          onCta={footerCta.run}
-          secondary={atFinish ? footerSecondary : band ? null : cta.secondary}
-        />
+        <aside className="day-opening__aside">
+          <PlanPanel
+            view={panel}
+            open={planOpen}
+            onToggle={() => setPlanOpen((open) => !open)}
+            filled={filled}
+            finale="idle"
+            reduced={prefersReducedMotion()}
+            pinRef={pinRef}
+          />
+        </aside>
       </div>
+      {celebrating && atFinish && <Celebration />}
     </div>
   )
 }

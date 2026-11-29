@@ -1,0 +1,226 @@
+/*
+ * 오늘 계획 판. 폰(640px 미만)은 질문 위의 접이식 줄이고, 넓으면 늘 펼친 카드다.
+ * 폭 판정은 흐름 루트(.day-opening)의 container `day-opening`이다.
+ */
+
+.day-opening-panel {
+  position: relative;
+  border: 1px solid var(--c-slate-200);
+  border-radius: 13px;
+  background: var(--workspace-surface);
+  color: var(--workspace-ink);
+  transition:
+    border-color var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease);
+}
+.day-opening-panel.is-final {
+  border-color: var(--workspace-blue);
+  box-shadow: 0 0 0 3px var(--workspace-blue-soft);
+}
+.day-opening-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.day-opening-panel__head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.day-opening-panel__sum {
+  color: var(--workspace-muted);
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.day-opening-panel__toggle {
+  flex: none;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--workspace-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.day-opening-panel__toggle:focus-visible {
+  outline: 3px solid var(--workspace-blue);
+  outline-offset: 2px;
+}
+.day-opening-panel__body {
+  display: grid;
+  gap: 12px;
+  padding: 0 14px 14px;
+}
+.day-opening-panel:not(.is-open) .day-opening-panel__body {
+  display: none;
+}
+
+.day-opening-panel__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.day-opening-panel__row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 0;
+  border-top: 1px solid var(--workspace-line);
+}
+.day-opening-panel__row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.day-opening-panel__n {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--c-slate-200);
+  border-radius: 50%;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.day-opening-panel__row.is-now .day-opening-panel__n {
+  border-color: var(--workspace-blue);
+  background: var(--workspace-blue-soft);
+  color: var(--workspace-blue);
+}
+.day-opening-panel__row.is-pinned .day-opening-panel__n {
+  border-color: var(--workspace-blue);
+  background: var(--workspace-blue);
+  color: var(--workspace-on-accent);
+}
+.day-opening-panel__text {
+  min-width: 0;
+}
+.day-opening-panel__title {
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.day-opening-panel__fields {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.day-opening-panel__fields em {
+  color: var(--workspace-ink);
+  font-style: normal;
+}
+.day-opening-panel__fields .is-blank {
+  color: var(--c-slate-300);
+}
+.day-opening-panel__min {
+  color: var(--workspace-ink);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.day-opening-panel .is-filled {
+  border-radius: 4px;
+  animation: day-opening-fill 450ms var(--motion-ease) both;
+}
+@keyframes day-opening-fill {
+  from {
+    background: var(--workspace-blue-soft);
+  }
+  to {
+    background: transparent;
+  }
+}
+.day-opening-panel__empty {
+  margin: 0;
+  color: var(--workspace-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.day-opening-panel__deferred {
+  opacity: 0.6;
+}
+.day-opening-panel__deferred h3 {
+  margin: 0 0 6px;
+  color: var(--workspace-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.day-opening-panel__deferred ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.day-opening-panel__meter {
+  display: grid;
+  gap: 6px;
+  padding-top: 4px;
+}
+.day-opening-panel__track {
+  position: relative;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--workspace-line);
+  overflow: hidden;
+}
+.day-opening-panel__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 99px;
+  background: var(--workspace-blue);
+  transition: width 500ms var(--motion-ease);
+}
+.day-opening-panel__fill.is-over {
+  background: var(--c-orange-500);
+}
+.day-opening-panel__cap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--workspace-ink);
+}
+.day-opening-panel__nums {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@container day-opening (min-width: 640px) {
+  .day-opening-panel__head {
+    padding: 16px 18px 12px;
+  }
+  .day-opening-panel__toggle {
+    display: none;
+  }
+  .day-opening-panel__body,
+  .day-opening-panel:not(.is-open) .day-opening-panel__body {
+    display: grid;
+    padding: 0 18px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day-opening-panel .is-filled {
+    animation: none;
+  }
+}

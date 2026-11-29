@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import test from 'node:test'
+import vm from 'node:vm'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import ts from 'typescript'
+import { requireFrom } from './support/errors.mjs'
 import { loadModules } from './support/mocks.mjs'
 
 const load = loadModules()
@@ -148,4 +155,59 @@ test('핀 자리는 핀 상자 가운데 75% 높이', () => {
 
 test('번호는 550ms부터 120ms씩', () => {
   assert.deepEqual(plain([0, 1, 2].map(finale.numberDelayMs)), [550, 670, 790])
+})
+
+const require = createRequire(import.meta.url)
+const PlanPanel = (() => {
+  const source = readFileSync(new URL('../src/features/day-opening/components/PlanPanel.tsx', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  })
+  const module = { exports: {} }
+  vm.runInNewContext(outputText, {
+    module,
+    exports: module.exports,
+    require: requireFrom({
+      react: require('react'),
+      'react/jsx-runtime': require('react/jsx-runtime'),
+      '../model/finale': finale,
+      '../model/format': load('src/features/day-opening/model/format.ts'),
+      '../model/labels': load('src/features/day-opening/model/labels.ts'),
+      './plan-panel.css': {},
+    }),
+  })
+  return module.exports.default
+})()
+const drawPanel = (view, props = {}) =>
+  renderToStaticMarkup(
+    React.createElement(PlanPanel, { view, open: true, onToggle() {}, filled: [], finale: 'idle', reduced: false, pinRef: { current: null }, ...props }),
+  )
+
+test('판은 지금 줄·넘침·접힘을 그린다', () => {
+  const draft = { items: [item(1, { impact: '면접 준비', plannedMinutes: 60 }), item(2, { plannedMinutes: 30 })], firstTaskId: null }
+  const view = panel.planPanelView(input(draft, { step: { kind: 'done', taskId: 2 }, remainingMinutes: 200 }))
+  const out = drawPanel(view)
+  assert.equal(out.match(/<li class="day-opening-panel__row/g).length, 2)
+  assert.equal(out.match(/day-opening-panel__row is-now/g).length, 1)
+  assert.ok(out.includes('· 2개 · 1시간 30분'))
+  assert.ok(out.includes('aria-label="오늘 계획"'))
+  assert.ok(out.includes('aria-expanded="true"') && out.includes('접기'))
+  assert.ok(out.includes('<em>면접 준비</em>'))
+  assert.ok(out.includes('끝 ·'), '빈 칸은 이름과 점')
+  assert.ok(!out.includes('day-opening-panel__fill is-over'))
+
+  const over = drawPanel(panel.planPanelView(input(draft, { remainingMinutes: 60 })))
+  assert.ok(over.includes('day-opening-panel__fill is-over'))
+
+  const closed = drawPanel(view, { open: false })
+  assert.ok(closed.includes('aria-expanded="false"') && closed.includes('펼치기'))
+  assert.ok(!closed.includes('day-opening-panel is-open'))
+
+  const filled = drawPanel(view, { filled: ['1:impact'] })
+  assert.equal(filled.match(/is-filled/g).length, 1)
+  assert.ok(filled.includes('<span class="is-filled">왜 <em>면접 준비</em></span>'))
+
+  const empty = drawPanel(panel.planPanelView(input({ items: [], firstTaskId: null })))
+  assert.ok(empty.includes('고른 할 일이 여기에 쌓여요.'))
+  assert.ok(!empty.includes('<li'))
 })
