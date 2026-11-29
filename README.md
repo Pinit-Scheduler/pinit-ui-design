@@ -129,9 +129,9 @@ pinit-monolith의 하루 열기(`interfaces/dayopening`, `application/dayopening
 - **R1 후보의 오늘 일정**: 오늘 시작하는 내 미완료 일정만 순서를 앞당깁니다.
 - **하루 계획의 고른 일**(`taskIds`·`minutes`): 고른 할 일 가운데 보이고 미완료이고 내게 배정됐거나 개인 스페이스의 것, 쪼개기 잠금과 내 일정이 없는 것만 후보이고, 반복 회차는 그 날짜에만입니다. 마감 범위는 보지 않습니다. `taskIds`의 차례는 보지 않고 플래너 차례(필수 등급, 마감, 중요도, 난이도, 만든 때, id)로 놓으므로, 화면도 첫 순서를 앞에 두어 보내지 않고 "먼저 배치된다"고 말하지 않습니다. 블록 길이는 그 분(보정 없음), 하루 목표는 그날 기존 작업 일정 시간 + 고른 분의 합입니다. 고른 스페이스·프로젝트는 싣지 않습니다. 개수·겹침이 틀리면 400 `FOCUS_SELECTION`, 분이 5~720·5분 단위가 아니면 `PLANNED_MINUTES`(승인 블록의 `plannedMinutes`도 같음), 숫자로 읽지 못하면 일반 문구입니다.
 
-### D5가 확정할 가정
+### D5가 확정한 것
 
-- **주간 리뷰의 `commitments`**: 백엔드에 아직 없습니다(D5). 화면은 이 키가 없을 수 있다고 보고, mock만 다음 뜻으로 답합니다. `openedDays`는 마친 날 수, `items`와 결과 넷은 마친 날의 미루지 않은 항목, `deferred`는 미룬 항목, `plannedMinutes`·`actualMinutes`는 실제 시간을 아는 항목끼리의 합, `actualUnknown`은 나머지, `misses[]`는 `PARTLY`·`NOT_MET` 항목입니다. 이 실제 시간은 mock 기록의 시드 값(`weeklyActualMinutes`)이고 R6의 계산과 다릅니다.
+- **주간 리뷰의 `commitments`**: BE `WeeklyCommitments`와 `WeeklyReviewResponse`가 정한 뜻이고 mock도 같은 규칙으로 답합니다. `openedDays`는 마친 날 수, `items`와 결과 넷은 마친 날의 미루지 않은 항목, `deferred`는 미룬 항목, `plannedMinutes`·`actualMinutes`는 실제 시간을 아는 항목끼리의 합, `actualUnknown`은 나머지, `misses[]`는 `PARTLY`·`NOT_MET` 항목입니다. 단순화 하나: mock의 실제 시간은 지난날의 완료·일정 기록이 없어 시드 값(`weeklyActualMinutes`)이고, BE는 그날 완료와 연결 일정으로 계산합니다.
 - **R6 응답 모양**: `{from, to, openings: DayOpeningView[]}`은 D1 백엔드와 같습니다. 화면은 아직 R6를 쓰지 않고 mock과 API 함수만 둡니다.
 
 ### 확인하지 않았다
