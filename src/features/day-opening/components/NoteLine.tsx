@@ -15,7 +15,7 @@ const NoteLine = ({ tone, title, children, role, className }: NoteLineProps) => 
     <WorkspaceIcon name={tone === 'info' ? 'info' : 'warning'} width={16} height={16} aria-hidden="true" />
     <div className="day-opening-note__text">
       {title && <b>{title}</b>}
-      {children && <span>{children}</span>}
+      {children && <div className="day-opening-note__body">{children}</div>}
     </div>
   </div>
 )

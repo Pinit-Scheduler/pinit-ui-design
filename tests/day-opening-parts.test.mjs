@@ -98,4 +98,7 @@ test('부품 CSS에 눌리는 두꺼운 단추와 흔들림이 없다', () => {
   assert.ok(rule('.day-opening__opt').split('}')[0].includes('border-radius: 10px'))
   assert.ok(rule('.day-opening__progress').split('}')[0].includes('height: 12px'))
   assert.ok(rule('.day-opening__progress i::after').split('}')[0].includes('rgb(255 255 255 / .35)'))
+  const chip = css.slice(css.indexOf(".day-opening__opt--chip[aria-pressed='true']"))
+  assert.ok(chip.split('}')[0].includes("[aria-pressed='true']:disabled"))
+  assert.ok(chip.split('}')[0].includes('color: var(--workspace-blue)'))
 })

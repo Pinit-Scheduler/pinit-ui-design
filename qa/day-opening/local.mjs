@@ -283,6 +283,17 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
     const chips = page.locator('.day-opening__mini')
     await chips.first().waitFor()
     assert.equal(await chips.count(), 2)
+    const picked = page.locator('.day-opening__opt--chip[aria-pressed="true"]')
+    assert.equal(await picked.isDisabled(), true)
+    const colors = await picked.evaluate((el) => {
+      const probe = document.createElement('i')
+      probe.style.color = 'var(--workspace-blue)'
+      el.parentElement.append(probe)
+      const blue = getComputedStyle(probe).color
+      probe.remove()
+      return { ink: getComputedStyle(el).color, blue }
+    })
+    assert.equal(colors.ink, colors.blue, '고른 시간 칩 글자는 파랑')
     await chips.filter({ hasText: '그대로' }).click()
     assert.equal(await chips.filter({ hasText: '그대로' }).getAttribute('aria-pressed'), 'true')
   })
