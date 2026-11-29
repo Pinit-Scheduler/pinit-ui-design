@@ -15,7 +15,7 @@ type PlanPanelProps = {
   filled: readonly string[]
   finale: FinalePhase
   reduced: boolean
-  /** 마무리 핀 자리(핀은 마무리 단계에서 붙는다). */
+  /** 마무리 핀 상자. 색종이 시작점을 여기서 잰다. */
   pinRef: RefObject<HTMLSpanElement | null>
 }
 
@@ -29,15 +29,33 @@ const Field = ({ label, value, filled }: { label: string; value: string | null; 
     </span>
   )
 
+/**
+ * 마무리 핀: 판 오른쪽 위에 꽂힌다. `dropping`이면 떨어지며 튕기고(그림자·고리와 함께), 아니면 꽂힌 채 있다.
+ * 장식이라 읽는 프로그램에는 숨긴다.
+ */
+const Pin = ({ dropping, pinRef }: { dropping: boolean; pinRef: RefObject<HTMLSpanElement | null> }) => (
+  <span className={`day-opening-panel__pin ${dropping ? 'is-dropping' : 'is-placed'}`} ref={pinRef} aria-hidden="true">
+    <span className="day-opening-panel__ring" />
+    <svg className="day-opening-panel__pin-icon" width="48" height="48" viewBox="0 0 24 24" focusable="false">
+      <path d="M12 2a6 6 0 0 0-6 6c0 4.2 6 11 6 11s6-6.8 6-11a6 6 0 0 0-6-6z" />
+      <circle cx="12" cy="8" r="2.4" />
+    </svg>
+    <span className="day-opening-panel__shadow" />
+  </span>
+)
+
 /** 오늘 계획 판: 고른 할 일과 지금까지 정한 왜·끝·분, 합계와 남은 시간 막대. 값은 흐름의 지금 답에서 온다. */
-const PlanPanel = ({ view, open, onToggle, filled, finale, reduced }: PlanPanelProps) => {
+const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: PlanPanelProps) => {
   const bodyId = useId()
   const bar = budgetBar(view.totalMinutes, view.remainingMinutes)
-  const pressing = view.pinned && !reduced && (finale === 'pin' || finale === 'burst')
+  const dropping = finale === 'pin' || finale === 'burst'
+  // 다시 연 날·움직임 줄이기·마무리가 끝난 뒤는 꽂힌 채다(눌림·튕김 없음).
+  const pressing = view.pinned && !reduced && dropping
   const isFilled = (row: PlanRow, field: 'impact' | 'doneCondition' | 'minutes') => filled.includes(`${row.taskId}:${field}`)
   const rootClass = `day-opening-panel${open ? ' is-open' : ''}${view.pinned ? ' is-final' : ''}${pressing ? ' is-pinned' : ''}`
   return (
     <section className={rootClass} aria-label={LABELS.panel.title}>
+      {view.pinned && <Pin dropping={dropping && !reduced} pinRef={pinRef} />}
       <div className="day-opening-panel__head">
         <h2>
           {`${LABELS.panel.title} `}
@@ -54,7 +72,7 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced }: PlanPanelP
               <li
                 key={row.taskId}
                 className={`day-opening-panel__row${row.now ? ' is-now' : ''}${view.pinned ? ' is-pinned' : ''}`}
-                style={{ ['--day-opening-n-delay' as string]: `${numberDelayMs(index)}ms` }}
+                style={view.pinned ? { ['--day-opening-n-delay' as string]: `${numberDelayMs(index)}ms` } : undefined}
               >
                 <span className="day-opening-panel__n">{row.n}</span>
                 <div className="day-opening-panel__text">

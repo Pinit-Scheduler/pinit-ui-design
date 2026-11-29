@@ -24,6 +24,7 @@ import WarmupStep from '../components/steps/WarmupStep'
 import YesterdayStep from '../components/steps/YesterdayStep'
 import { useDayKey } from '../hooks/useDayOpeningToday'
 import { useDayOpeningFlow, type Session } from '../hooks/useDayOpeningFlow'
+import { useFinale } from '../hooks/useFinale'
 import { usePlanOpen } from '../hooks/usePlanOpen'
 import { activeItems, budgetOf } from '../model/flow'
 import { keyIntent } from '../model/keys'
@@ -79,6 +80,15 @@ const DayOpeningPage = () => {
   const finish = flow.finish
   const [bumpShown, setBumpShown] = useState(false)
   const celebrating = finish.status === 'done' && finish.celebrate
+  // 처음 마친 날의 마무리: 핀을 꽂고 핀 자리에서 색종이. 다시 연 마친 날은 꽂힌 채(움직임 없음).
+  const finaleActive = celebrating && step?.kind === 'finish'
+  const finale = useFinale(finaleActive, { root: rootRef, pin: pinRef })
+  // 폰에서는 핀이 보이도록 접힌 계획 줄을 먼저 펼친다(마무리에 들어설 때 이미 펼치지만, 그 사이 접었어도).
+  const [wasFinaleActive, setWasFinaleActive] = useState(finaleActive)
+  if (finaleActive !== wasFinaleActive) {
+    setWasFinaleActive(finaleActive)
+    if (finaleActive) setPlanOpen(true)
+  }
   useEffect(() => {
     if (!celebrating || !finish.bumped) return
     const timer = setTimeout(() => setBumpShown(true), prefersReducedMotion() ? 0 : STREAK_BUMP_DELAY_MS)
@@ -342,7 +352,7 @@ const DayOpeningPage = () => {
   const chipLabels = chips && item ? calibrationChips(chips.values[0], chips.values[1], item.calibrationFactor ?? 1) : null
 
   return (
-    <div className="day-opening" ref={rootRef}>
+    <div className="day-opening" ref={rootRef} data-finale={finale.phase === 'idle' ? undefined : finale.phase}>
       <FlowTopBar
         progress={flow.progress}
         count={flow.count}
@@ -388,19 +398,19 @@ const DayOpeningPage = () => {
             secondary={atFinish ? footerSecondary : band ? null : cta.secondary}
           />
         </div>
-        <aside className="day-opening__aside">
+        <aside className={`day-opening__aside${panel.pinned ? ' is-final' : ''}`}>
           <PlanPanel
             view={panel}
             open={planOpen}
             onToggle={() => setPlanOpen((open) => !open)}
             filled={filled}
-            finale="idle"
-            reduced={prefersReducedMotion()}
+            finale={finale.phase}
+            reduced={finale.reduced}
             pinRef={pinRef}
           />
         </aside>
       </div>
-      {celebrating && atFinish && <Celebration />}
+      {finale.phase === 'burst' && finale.origin && <Celebration origin={finale.origin} />}
     </div>
   )
 }

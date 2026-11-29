@@ -55,3 +55,30 @@ test('단추 띠는 폰에서만 아래에 붙고 넓으면 질문 바로 아래
   assert.match(rule(tablet[0].body, '.day-opening__foot--good'), /position: static;/, '640 이상은 붙지 않는다')
   assert.ok(!/\.day-opening__foot[^{]*\{[^}]*position: sticky/.test(desktop[0].body), '1024 블록이 다시 붙이지 않는다')
 })
+
+test('plan-panel.css의 시간은 finale.ts와 같다', async () => {
+  const { loadModules } = await import('./support/mocks.mjs')
+  const { FINALE } = loadModules()('src/features/day-opening/model/finale.ts')
+  const panelCss = readFileSync(new URL('../src/features/day-opening/components/plan-panel.css', import.meta.url), 'utf8')
+  const animations = (name) =>
+    [...panelCss.matchAll(/animation:\s*([^;]+);/g)].map((match) => match[1]).filter((value) => value.startsWith(`${name} `))
+  const has = (name, ...parts) =>
+    assert.ok(
+      animations(name).some((value) => parts.every((part) => value.includes(part))),
+      `${name}의 animation에 ${parts.join(', ')}`,
+    )
+  has('day-opening-pin-drop', `${FINALE.pinDropMs}ms`, FINALE.pinEase)
+  has('day-opening-pin-shadow', `${FINALE.shadowMs}ms`)
+  has('day-opening-pin-ring', `${FINALE.ringMs}ms ${FINALE.ringDelayMs}ms`)
+  has('day-opening-panel-press', `${FINALE.pressMs}ms ${FINALE.pressDelayMs}ms`)
+  has('day-opening-num-pop', `${FINALE.numberMs}ms`, 'var(--day-opening-n-delay')
+
+  const keyframes = (name) => blocks(panelCss, `@keyframes ${name} `).map((block) => block.body).join('\n')
+  const drop = keyframes('day-opening-pin-drop')
+  for (const value of ['translateY(-120px) rotate(-18deg)', 'translateY(4px) rotate(4deg)', 'translateY(-3px) rotate(-2deg)']) {
+    assert.ok(drop.includes(value), `핀 떨어짐에 ${value}`)
+  }
+  const pin = blocks(panelCss, '\n.day-opening-panel__pin {').map((block) => block.body).join('\n')
+  assert.ok(pin.includes('top: -24px') && pin.includes('right: 22px'), '핀 자리는 판 오른쪽 위')
+  assert.ok(css.includes('z-index: 5'), '색종이 캔버스는 흐름 전체 위')
+})

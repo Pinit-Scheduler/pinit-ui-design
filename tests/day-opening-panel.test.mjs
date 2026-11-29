@@ -213,6 +213,32 @@ test('판은 지금 줄·넘침·접힘을 그린다', () => {
   assert.ok(!empty.includes('<li'))
 })
 
+test('PlanPanel은 꽂힌 판에서 핀을 둔다', () => {
+  const draft = { items: [item(1, { plannedMinutes: 60 }), item(2, { plannedMinutes: 30 })], firstTaskId: null }
+  const pinned = panel.planPanelView(input(draft, { step: { kind: 'finish' }, pinned: true }))
+  const placed = drawPanel(pinned, { finale: 'idle' })
+  assert.ok(placed.includes('class="day-opening-panel__pin is-placed"'))
+  assert.ok(placed.includes('aria-hidden="true"'))
+  assert.match(placed, /<section class="day-opening-panel[^"]*is-final/)
+  assert.doesNotMatch(placed, /<section class="[^"]*is-pinned/, '다시 연 날은 판이 눌리지 않는다')
+  assert.equal(placed.match(/day-opening-panel__row is-pinned/g).length, 2)
+  assert.ok(placed.includes('--day-opening-n-delay:550ms') && placed.includes('--day-opening-n-delay:670ms'))
+
+  const dropping = drawPanel(pinned, { finale: 'pin', reduced: false })
+  assert.ok(dropping.includes('class="day-opening-panel__pin is-dropping"'))
+  assert.match(dropping, /<section class="[^"]*is-pinned/)
+  assert.ok(drawPanel(pinned, { finale: 'burst', reduced: false }).includes('day-opening-panel__pin is-dropping'))
+  assert.ok(drawPanel(pinned, { finale: 'done', reduced: false }).includes('day-opening-panel__pin is-placed'))
+
+  const reduced = drawPanel(pinned, { finale: 'pin', reduced: true })
+  assert.ok(reduced.includes('class="day-opening-panel__pin is-placed"'))
+  assert.doesNotMatch(reduced, /<section class="[^"]*is-pinned/)
+
+  const open = drawPanel(panel.planPanelView(input(draft, { step: { kind: 'time', taskId: 1 } })))
+  assert.ok(!open.includes('day-opening-panel__pin'), '꽂히기 전에는 핀이 없다')
+  assert.ok(!open.includes('--day-opening-n-delay'))
+})
+
 test('폰의 오늘 계획 줄은 마무리에 들어서면 늘 펼친다', () => {
   const h = hookRunner()
   const source = readFileSync(new URL('../src/features/day-opening/hooks/usePlanOpen.ts', import.meta.url), 'utf8')
