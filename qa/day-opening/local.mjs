@@ -225,8 +225,8 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
     // mock의 정답은 가장 가까운 마감의 D-day이고 선택지를 섞지 않는다. 오늘 마감이 있으면 D-0이 첫 칸이다.
     await choices.nth(2).click()
     await pressCta(page, '확인')
-    await band(page).locator('strong').waitFor()
-    const title = await band(page).locator('strong').textContent()
+    await band(page).locator('strong, b').first().waitFor()
+    const title = await band(page).locator('strong, b').first().textContent()
     if (title === '맞아요!') {
       assert.equal(await choices.nth(2).getAttribute('class').then((c) => c.includes('is-right')), true)
     } else {
@@ -413,7 +413,7 @@ const quickFlow = async (page, { picks = null, first = null } = {}) => {
   await expectHeading(page, '오늘은 이거 해 봐요!')
 }
 
-const streakText = (page) => page.locator('.day-opening__streak').textContent().then((t) => t.trim())
+const streakText = (page) => page.locator('.day-opening__streak .day-opening-streak__n').textContent().then((t) => t.trim())
 const confettiAlpha = (page) =>
   page.evaluate(() => {
     const canvas = document.querySelector('.day-opening__confetti')
@@ -432,7 +432,7 @@ const sceneReduced = async (browser, viewport) => {
   await step(page, viewport, 'finish-reduced', async () => {
     await quickFlow(page)
     // 움직임 줄이기에서는 기다리거나 올라가지 않고 바로 바뀐다(마무리 응답 직후).
-    await page.waitForFunction(() => document.querySelector('.day-opening__streak')?.textContent?.trim() === '13', null, { timeout: 400 })
+    await page.waitForFunction(() => document.querySelector('.day-opening__streak .day-opening-streak__n')?.textContent?.trim() === '13', null, { timeout: 400 })
     await page.waitForTimeout(300)
     assert.equal(await confettiAlpha(page), 0, '색종이를 그리지 않는다')
   })

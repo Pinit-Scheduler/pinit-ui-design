@@ -323,6 +323,7 @@ const DayOpeningPage = () => {
       <div className="day-opening__column">
         <FlowTopBar
           progress={flow.progress}
+          count={flow.count}
           streak={streakShown}
           onClose={close}
           saveFailed={flow.saveFailed}

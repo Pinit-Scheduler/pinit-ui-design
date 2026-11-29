@@ -1,5 +1,7 @@
+import WorkspaceIcon from '@shared/components/common/WorkspaceIcon'
 import type { Option, OptionsView } from '../../model/answers'
-import { LABELS } from '../../model/labels'
+import { LABELS, sourceLabel } from '../../model/labels'
+import NoteLine from '../NoteLine'
 import StepHeading from './StepHeading'
 import TaskLine from './TaskLine'
 
@@ -33,7 +35,11 @@ const ChoiceStep = ({ field, title, deadlineDate, today, view, chosen, typed, lo
             disabled={locked}
             onClick={() => onChoose(option)}
           >
-            {option.text}
+            <span className="day-opening__mark" aria-hidden="true">
+              <WorkspaceIcon name="check" width={12} height={12} />
+            </span>
+            <span className="day-opening__opt-text">{option.text}</span>
+            {sourceLabel(option.source) && <span className="day-opening__src">{sourceLabel(option.source)}</span>}
           </button>
         ))}
         {view.loading && (
@@ -52,7 +58,7 @@ const ChoiceStep = ({ field, title, deadlineDate, today, view, chosen, typed, lo
           onChange={(event) => onType(event.target.value)}
         />
       </div>
-      {view.note && <p className="day-opening__note">{view.note === 'history' ? LABELS.options.history : LABELS.options.none}</p>}
+      {view.note && <NoteLine tone="info">{view.note === 'history' ? LABELS.options.history : LABELS.options.none}</NoteLine>}
     </>
   )
 }
