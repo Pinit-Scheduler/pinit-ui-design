@@ -9,6 +9,8 @@ type Props = {
   root: MindMapNode
   layout: MapLayout
   selectedId: string | null
+  /** 고른 가지들(편집 화면). 없으면 `selectedId` 하나만 고른 것으로 그린다. */
+  selectedIds?: ReadonlySet<string>
   editing: Editing | null
   readOnly: boolean
   nodeRef?: (id: string, el: HTMLElement | null) => void
@@ -38,6 +40,7 @@ export default function MindMapWorld({
   root,
   layout,
   selectedId,
+  selectedIds,
   editing,
   readOnly,
   nodeRef,
@@ -48,18 +51,18 @@ export default function MindMapWorld({
   style,
 }: Props) {
   const nodes = useMemo(() => byId(root), [root])
-  return (
-    <div
-      className={'mind-map-world' + (readOnly ? ' mind-map-world--readonly' : '')}
-      style={style}
-      aria-hidden={readOnly || undefined}
-    >
-      <svg className="mind-map-edges" aria-hidden="true">
-        {layout.edges.map((edge) => (
-          <path key={`${edge.fromId}>${edge.toId ?? ''}`} d={edge.d} style={{ stroke: stroke(edge.color) }} />
-        ))}
-      </svg>
-      {layout.nodes.map((place) => {
+  // 선과 가지 목록은 내용이 바뀔 때만 다시 만든다. 화면 이동·확대나 범위 상자처럼 `style`만 바뀌는 그리기에서는
+  // 가지 수만큼의 요소를 새로 만들지 않는다(끄는 동안 포인터 이동마다 그린다).
+  const edges = useMemo(
+    () =>
+      layout.edges.map((edge) => (
+        <path key={`${edge.fromId}>${edge.toId ?? ''}`} d={edge.d} style={{ stroke: stroke(edge.color) }} />
+      )),
+    [layout],
+  )
+  const branches = useMemo(
+    () =>
+      layout.nodes.map((place) => {
         const node = nodes.get(place.id)
         if (!node) return null
         return (
@@ -68,7 +71,8 @@ export default function MindMapWorld({
             node={node}
             place={place}
             box={layout.boxes.get(place.id)}
-            selected={place.id === selectedId}
+            selected={selectedIds ? selectedIds.has(place.id) : place.id === selectedId}
+            primary={(selectedIds?.size ?? 0) > 1 && place.id === selectedId}
             editing={!readOnly && editing?.id === place.id}
             readOnly={readOnly}
             dropTarget={place.id === dropId}
@@ -78,7 +82,19 @@ export default function MindMapWorld({
             onToggleClick={onToggleClick}
           />
         )
-      })}
+      }),
+    [layout, nodes, selectedId, selectedIds, editing, readOnly, dropId, nodeRef, onLabelInput, onCheckClick, onToggleClick],
+  )
+  return (
+    <div
+      className={'mind-map-world' + (readOnly ? ' mind-map-world--readonly' : '')}
+      style={style}
+      aria-hidden={readOnly || undefined}
+    >
+      <svg className="mind-map-edges" aria-hidden="true">
+        {edges}
+      </svg>
+      {branches}
     </div>
   )
 }

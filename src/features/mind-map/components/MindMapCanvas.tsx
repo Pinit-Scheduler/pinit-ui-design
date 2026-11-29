@@ -20,7 +20,8 @@ import MindMapZoom from './MindMapZoom'
 
 type Props = {
   state: EditorState
-  dispatch: (command: EditorCommand) => void
+  /** 명령을 하고 화면 상태가 바뀌었는지 돌려준다. */
+  dispatch: (command: EditorCommand) => boolean
   /** 보이는 가지의 상자를 편집기에 알린다(화면상 위·아래 고르기). */
   setGeometry: (boxes: ReadonlyMap<string, Box>) => void
   /** 단추 옆 단축키를 Mac 표기(`⌘`)로 쓴다. */
@@ -28,6 +29,7 @@ type Props = {
 }
 
 const DOT_SPACING = 22
+const ANY_PICK = '*'
 
 const caretToEnd = (el: HTMLElement) => {
   const range = document.createRange()
@@ -66,9 +68,16 @@ export default function MindMapCanvas({ state, dispatch, setGeometry, isMac }: P
   /** 열린 가지 메뉴. 고른 가지가 바뀌거나 글 쓰기가 시작되면 보이지 않는다. */
   const [menu, setMenu] = useState<MenuPlace | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
-  /** 눌러서 고른 가지. 누른 가지는 이미 보이므로 화면을 옮기지 않는다. */
+  /** 눌러서 고른 가지. 누른 가지는 이미 보이므로 화면을 옮기지 않는다. `ANY_PICK`은 범위 선택처럼 주 가지가 어느 것이든 그렇다. */
   const pointerPicked = useRef<string | null>(null)
   const layout = useMemo(() => layoutMap(state.tree, sizes), [state.tree, sizes])
+  /** 마지막으로 가지 크기를 재서 배치와 맞은 때의 조건. 이 가운데 하나라도 바뀌면 다시 잰다. */
+  const measuredFor = useRef<{
+    layout: typeof layout
+    editing: Editing | null
+    fontsLoaded: boolean
+    frameSize: { w: number; h: number } | null
+  } | null>(null)
   const { editing, selectedId, limits } = state
 
   const nodeRef = useCallback((id: string, el: HTMLElement | null) => {
@@ -130,14 +139,20 @@ export default function MindMapCanvas({ state, dispatch, setGeometry, isMac }: P
     }
   }, [isEditing])
 
-  // 배치·선택·쓰기가 바뀌거나 글꼴이 오면 보이는 가지를 잰다. 크기가 바뀌었으면 다시 배치하고, 같으면 화면 위치를 맞춘다.
+  // 배치·쓰기·캔버스 크기가 바뀌거나 글꼴이 오면 보이는 가지를 잰다. 크기가 바뀌었으면 다시 배치하고, 같으면 화면 위치를 맞춘다.
+  // 선택과 화면 위치(이동·확대)는 가지 크기를 바꾸지 않으므로 그때는 다시 재지 않는다. 재는 것은 모든 가지의 배치 계산을
+  // 강제해서, 끄는 동안 포인터 이동마다 하면 가지 수만큼 느려진다.
   useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const measured = measure(layout.nodes.map((place) => place.id), elements.current)
-    if (!sameSizes(measured, sizes)) {
-      setSizes(measured)
-      return
+    const last = measuredFor.current
+    if (!last || last.layout !== layout || last.editing !== editing || last.fontsLoaded !== fontsLoaded || last.frameSize !== frameSize) {
+      const measured = measure(layout.nodes.map((place) => place.id), elements.current)
+      if (!sameSizes(measured, sizes)) {
+        setSizes(measured)
+        return
+      }
+      measuredFor.current = { layout, editing, fontsLoaded, frameSize }
     }
     setGeometry(layout.boxes)
     const box = layout.boxes.get(selectedId)
@@ -151,9 +166,10 @@ export default function MindMapCanvas({ state, dispatch, setGeometry, isMac }: P
       return
     }
     const picked = pointerPicked.current
-    if (previous.selectedId !== selectedId) pointerPicked.current = null
+    if (previous.selectedId !== selectedId || picked === ANY_PICK) pointerPicked.current = null
     const resized = previous.frame !== null && (previous.frame.w !== frame.w || previous.frame.h !== frame.h)
-    if ((previous.selectedId !== selectedId && picked !== selectedId) || editing || resized) {
+    const byPointer = picked === selectedId || picked === ANY_PICK
+    if ((previous.selectedId !== selectedId && !byPointer) || editing || resized) {
       const next = keepVisible(view, box, frame)
       if (next.x !== view.x || next.y !== view.y) setView(next)
     }
@@ -163,6 +179,11 @@ export default function MindMapCanvas({ state, dispatch, setGeometry, isMac }: P
       if (!active || active === document.body || canvas.contains(active)) canvas.focus({ preventScroll: true })
     }
   }, [layout, sizes, setGeometry, selectedId, editing, view, fontsLoaded, frameSize])
+
+  // 범위 선택이 주 가지를 바꾸지 않았어도 표시는 이번 그리기에서 끝낸다. 다음 키보드 이동은 화면을 따라 옮긴다.
+  useLayoutEffect(() => {
+    if (pointerPicked.current === ANY_PICK) pointerPicked.current = null
+  }, [state.selection])
 
   const labelOf = (id: string) =>
     elements.current.get(id)?.querySelector<HTMLElement>('.mind-map-node__label') ?? null
@@ -227,34 +248,64 @@ export default function MindMapCanvas({ state, dispatch, setGeometry, isMac }: P
     if (!editing) canvasRef.current?.focus({ preventScroll: true })
   }
 
+  // 가지에 넘기는 함수는 늘 같은 것이어야 가지가 다시 그려지지 않는다(MindMapNodeView의 memo). 할 일은 마지막 것을 부른다.
+  const nodeHandlers = useRef({ onLabelInput, focusCanvas })
+  useLayoutEffect(() => {
+    nodeHandlers.current = { onLabelInput, focusCanvas }
+  })
+  const onNodeLabelInput = useCallback((text: string) => nodeHandlers.current.onLabelInput(text), [])
+  const onNodeCheckClick = useCallback(
+    (id: string) => {
+      dispatch({ type: 'toggleCheck', id })
+      nodeHandlers.current.focusCanvas()
+    },
+    [dispatch],
+  )
+  const onNodeToggleClick = useCallback(
+    (id: string) => {
+      dispatch({ type: 'toggleCollapse', id })
+      nodeHandlers.current.focusCanvas()
+    },
+    [dispatch],
+  )
+
   /** 가지를 고르고 그 가지의 메뉴를 연다. 좌표는 화면 기준이다. */
   const openMenu = (id: string, x: number, y: number, above: boolean) => {
     const stage = canvasRef.current?.parentElement
     if (!stage) return
     const rect = stage.getBoundingClientRect()
     pointerPicked.current = id
-    flushSync(() => dispatch({ type: 'select', id }))
+    // 고른 여러 가지 가운데 하나면 고른 것을 두어 메뉴가 모두에 하게 한다.
+    flushSync(() => dispatch({ type: 'select', id, keep: true }))
     canvasRef.current?.focus({ preventScroll: true })
     setMenu({ id, x: x - rect.left, y: y - rect.top, above })
   }
 
-  const { drag, panning, cancelPress, handlers } = useCanvasPointer({
+  const { drag, panning, marquee, cancelPress, ownsContextMenu, handlers } = useCanvasPointer({
     canvasRef,
     state,
     view,
     setView,
     dispatch,
+    boxes: layout.boxes,
+    isMac,
+    onMenuAt: (id, x, y) => openMenu(id, x, y, false),
     onPointerSelect: (id) => {
-      pointerPicked.current = id
+      pointerPicked.current = id ?? ANY_PICK
     },
     onLongPress: (id, x, y) => openMenu(id, x, y, true),
   })
 
-  /** 오른쪽 단추(안드로이드는 길게 누르기도)로 가지 메뉴를 연다. 쓰는 글 안에서는 브라우저 메뉴를 둔다. */
+  /**
+   * 안드로이드 길게 누르기로 가지 메뉴를 연다(키보드 메뉴 키는 캔버스를 가리켜 가지가 없으므로 열지 않는다). 쓰는 글 안에서는 브라우저 메뉴를 둔다.
+   * 마우스 오른쪽 단추는 끌면 화면 이동이라 포인터 훅이 뗄 때 메뉴를 연다. 그 `contextmenu`는 막기만 한다.
+   */
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement
     if (target.isContentEditable) return
     event.preventDefault()
+    const pointerType = (event.nativeEvent as PointerEvent).pointerType
+    if (ownsContextMenu() && (pointerType === 'mouse' || pointerType === undefined)) return
     const id = nodeIdOf(target)
     if (drag || !id || editing) return
     cancelPress()
@@ -275,6 +326,7 @@ export default function MindMapCanvas({ state, dispatch, setGeometry, isMac }: P
 
   const k = view?.k ?? 1
   const childDrop = drag?.drop?.mode === 'child' ? drag.drop.targetId : null
+  const selectedIds = useMemo(() => new Set(state.selection), [state.selection])
   return (
     <div className="mind-map-stage">
       <div
@@ -283,6 +335,7 @@ export default function MindMapCanvas({ state, dispatch, setGeometry, isMac }: P
         tabIndex={0}
         role="tree"
         aria-label="마인드맵 편집 화면"
+        aria-multiselectable="true"
         aria-activedescendant={selectedId ? `mind-map-node-${selectedId}` : undefined}
         onKeyDown={onKeyDown}
         onBlur={onBlur}
@@ -305,24 +358,26 @@ export default function MindMapCanvas({ state, dispatch, setGeometry, isMac }: P
           root={state.tree}
           layout={layout}
           selectedId={selectedId}
+          selectedIds={selectedIds}
           editing={editing}
           readOnly={false}
           dropId={childDrop}
           nodeRef={nodeRef}
-          onLabelInput={onLabelInput}
-          onCheckClick={(id) => {
-            dispatch({ type: 'toggleCheck', id })
-            focusCanvas()
-          }}
-          onToggleClick={(id) => {
-            dispatch({ type: 'toggleCollapse', id })
-            focusCanvas()
-          }}
+          onLabelInput={onNodeLabelInput}
+          onCheckClick={onNodeCheckClick}
+          onToggleClick={onNodeToggleClick}
           style={{
             transform: view ? `translate(${view.x}px, ${view.y}px) scale(${view.k})` : undefined,
             visibility: view ? undefined : 'hidden',
           }}
         />
+        {marquee && (
+          <div
+            className="mind-map-marquee"
+            style={{ left: marquee.left, top: marquee.top, width: marquee.width, height: marquee.height }}
+            aria-hidden="true"
+          />
+        )}
         {drag?.line && (
           <div
             className="mind-map-insert-line"

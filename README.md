@@ -2,7 +2,7 @@
 
 [pinit-fe](https://github.com/Pinit-Scheduler/pinit-fe)와 같은 화면에서 UI를 검토하고 바꿔 보는 비공개 저장소입니다. 화면 코드는 pinit-fe 소스를 그대로 가져온 것이며, 데이터는 브라우저 안의 예시(mock) API로만 동작합니다.
 
-- 기준 FE: `Pinit-Scheduler/pinit-fe` master `a963f03` (2026-11-18)
+- 기준 FE: `Pinit-Scheduler/pinit-fe` master `7cd376a` (2026-11-28)
 
 ## 실행
 
@@ -18,12 +18,12 @@ http://127.0.0.1:4173 을 열고 예시 계정 `demo` / `demo1234`로 로그인�
 FE가 바뀌면 같은 경로의 파일을 FE의 새 커밋으로 다시 가져오고 위 기준 커밋을 바꿉니다.
 
 ```sh
-git -C ../pinit-fe archive <commit> -- src public index.html package.json package-lock.json tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts eslint.config.js .gitignore | tar -x
+git -C ../pinit-fe archive <commit> -- src public tests qa index.html package.json package-lock.json tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts eslint.config.js .gitignore vercel.json | tar -x
 ```
 
 `package.json`의 이름과 `start` 스크립트는 이 저장소 값으로 유지합니다.
 
-가져온 뒤 FE에 없는 `src/` 파일은 지운다(`tar -x`는 지우지 않는다).
+가져온 뒤 FE에 없는 `src/`·`tests/`·`qa/` 파일은 지운다(`tar -x`는 지우지 않는다).
 
 ## 테스트
 
@@ -31,9 +31,8 @@ git -C ../pinit-fe archive <commit> -- src public index.html package.json packag
 npm test
 ```
 
-`npm test`(`node --test`)는 `tests/mind-map-*.test.mjs`로 마인드맵의 순수 모듈(`src/features/mind-map/model/`), API 응답 해석과 저장기, 마인드맵 mock(`src/mocks/mindMap.ts`)을 검사합니다. 브라우저 없이 TypeScript 소스를 그 자리에서 옮겨 읽습니다. FE로 옮길 때는 `tests/`의 파일도 같은 경로로 그대로 옮깁니다.
+`npm test`는 FE의 테스트 전부(`tests/*.test.mjs`)를 돌린다. `tests/`와 `qa/`도 FE와 같은 파일이고, D4에서 그대로 옮긴다.
 
-- `tests/support/`는 FE `tests/support/`의 사본입니다(기준 FE 커밋에서 `git -C ../pinit-fe archive <commit> -- tests/support | tar -x`). 여기서 고치지 않고 FE에서 다시 가져옵니다.
 - `tests/fixtures/mind-map-text-cases.json`은 BE의 글 정리 표(`pinit-monolith` `modules/task/src/test/resources/mind-map/text-normalization-cases.json`)의 사본입니다. 화면과 서버가 같은 표로 글을 정리하는지 봅니다. 표가 바뀌면 BE에서 다시 가져옵니다.
 
 ## 마인드맵 화면 확인
@@ -45,7 +44,7 @@ node qa/mind-map/local.mjs
 Playwright(Chromium)로 실제 앱을 PC 1280×860과 폰 390×800에서 걷습니다. 개발 서버(mock 켜짐)를 5198번에 스스로 띄우고, `demo` / `demo1234`로 로그인한 뒤 메뉴와 링크로만 옮겨 다닙니다(새로 읽으면 mock의 로그인과 상태가 처음으로 돌아갑니다). 단계마다 가로 넘침과 기대하지 않은 console error를 보고, 화면을 `qa/mind-map/screenshots/`에 밝은·어두운 테마로 찍습니다(`deviceScaleFactor: 1`, 커밋하지 않습니다). Playwright는 이 저장소의 의존성이 아니므로 전역에 두거나 `npm i --no-save playwright && npx playwright install chromium`으로 설치합니다.
 
 - `QA_ORIGIN=http://127.0.0.1:4173`: 서버를 띄우지 않고 `npm start`로 띄운 앱을 씁니다.
-- `QA_VIEWPORT=desktop|mobile`, `QA_TODAY=1`(홈 카드만), `QA_MENU=1`(메뉴·설정 줄만), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
+- `QA_VIEWPORT=desktop|tablet|mobile`, `QA_TODAY=1`(홈 카드만), `QA_MENU=1`(메뉴·설정 줄만), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
 
 개발자 도구의 `__pinitMock`으로 서버의 경우를 흉내 냅니다.
 
@@ -90,3 +89,57 @@ Playwright(Chromium)로 실제 앱을 PC 1280×860과 폰 390×800에서 걷습�
 - 실제 폰의 가지 길게 누르기. iOS의 길게 누르기 말풍선·돋보기와 안드로이드가 길게 누를 때 보내는 `contextmenu`가 메뉴와 겹치지 않는지는 실제 기기에서 보지 않았습니다.
 - 페이지를 떠났다가 저장 응답이 오기 전에 돌아오는 경합. 저장기 테스트(`tests/mind-map-saver.test.mjs`)로만 확인했습니다.
 - MCP 동의 화면의 마인드맵 문구. mock에 OAuth 동의 경로가 없어 화면으로는 보지 못했고 단위 테스트로만 확인했습니다.
+
+## 하루 열기 화면 확인
+
+```sh
+node qa/day-opening/local.mjs
+```
+
+마인드맵 확인과 같은 틀입니다. 개발 서버(mock 켜짐)를 5199번에 스스로 띄우고 PC 1280×860, 태블릿 768×1024, 폰 390×800 세 폭에서 장면마다 새 탭으로 `demo` / `demo1234`(빈 날 장면은 `pinit` / `pinit`)로 로그인한 뒤 메뉴와 단추로만 옮겨 다닙니다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고, 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍습니다(`deviceScaleFactor: 1`, 커밋하지 않습니다). mock은 화면 안의 `fetch`를 바꿔 답하므로, 스크립트는 그 `fetch`를 한 겹 감싸 보낸 요청과 응답을 셉니다.
+
+- `QA_ORIGIN=http://127.0.0.1:4173`: 서버를 띄우지 않고 `npm start`로 띄운 앱을 씁니다.
+- `QA_VIEWPORT=desktop|tablet|mobile`, `QA_SCENE=<장면 이름>`(예: `flow`, `midnight`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
+
+세 폭에서 오늘 계획 판의 자리(PC는 오른쪽 칸, 태블릿은 질문 아래, 폰은 접이식 줄), 마무리의 순서(핀 → 색종이 → 끝), 움직임 줄이기에서 핀이 꽂힌 채 나타나고 색종이가 없는 것을 단언합니다. 승인된 시안은 `pinit-docs`의 `docs/projects/day-opening/mockup-responsive.html`입니다.
+
+개발자 도구의 `__pinitMock.dayOpening`으로 서버의 경우를 흉내 냅니다.
+
+- `setNow(ms | null)`: 이 mock과 남은 시간 계산의 지금(예: 다음 날 00:05로 옮겨 날짜 바뀜을 봅니다). `null`이면 실제 시각.
+- `setSuggestionSource('AI' | 'HISTORY' | 'NONE' | null)`: R3의 출처를 정합니다. `null`이면 규칙대로(동의·한도·지난 답).
+- `setSuggestionDelay(ms)`: R3를 늦게 답합니다(기본 900). 9000이면 화면이 8초에 끊고 제안 없음으로 봅니다.
+- `setAvailable(on)`: AI 스위치(기본 켜짐).
+- `setConsented(on)`: 회원 1의 AI 동의(기본 없음).
+- `setRemainingMinutes(n | null)`: R1의 남은 시간. `null`이면 시간창·생활 시간·일정으로 계산합니다.
+- `failNextSave('lost' | 'server' | null)`: 다음 저장(R2) 한 번을 실패시킵니다. `server`는 반영하지 않고 500, `lost`는 반영한 뒤 503입니다.
+- `remoteSave()`: 다른 화면이 저장한 것처럼 오늘 기록의 version을 올립니다(다음 저장이 409 충돌).
+- `setWithdrawn(on)`: 회원 1의 탈퇴 표시(기본 꺼짐). 켜면 처음 저장과 AI 동의가 409 `MEMBER_WITHDRAWN`입니다.
+- `resetToday()`: 오늘 기록을 지웁니다(다음 날을 흉내 낼 때).
+
+mock 회원 1(demo)에게는 어제부터 12일 전까지 날마다 마친 기록이 있습니다(연속 12, 어제의 `UI 리서치 정리`는 결과 없음).
+
+### D1 백엔드와 맞춘 것
+
+pinit-monolith의 하루 열기(`interfaces/dayopening`, `application/dayopening`)와 하루 계획(`PlanControllerV2`, `DayPlanningService`, `PlanRequestPolicy`)을 기준으로 mock을 맞췄습니다. 문구는 `DayOpeningErrorMessages`, `PlanningErrorMessages`, `RequestErrorMessages`의 것을 그대로 씁니다.
+
+- **검사 차례**: 저장(R2)은 요청 날짜(`DAY_CHANGED`, `latestVersion`은 오늘 행의 version 또는 0) → 처음 저장이면 탈퇴(`MEMBER_WITHDRAWN`) → 마친 날(`DAY_FINISHED`, 읽은 version이 맞아도) → version(`VERSION_CONFLICT`) → 항목 규칙. 결과 입력(R5)은 모양 → `OUTCOME_NONE` → 없는 항목 404(전체 `ErrorResponse`). AI 동의는 안내 버전 → 탈퇴.
+- **화면이 409를 다루는 법**: `VERSION_CONFLICT`·`DAY_FINISHED`는 서버 문구를 한 번 알리고 최신 기록으로 다시 세웁니다(저절로 다시 보내지 않습니다). `DAY_CHANGED`는 새 날로 다시 시작합니다. `MEMBER_WITHDRAWN`은 계획대로 잃은 저장(서버 문구와 다시 시도)으로 둡니다.
+- **고를 수 있는 할 일**: 보이고 미완료이고 개인 스페이스의 것이거나 담당이 나. R2는 오늘 기록에 아직 없는 할 일에만 이 검사를 하고, 남는 항목은 완료·휴지통·담당 바뀜 뒤에도 고를 때의 제목으로 남깁니다.
+- **마무리·다시 정하기**: R4는 마친 날에 마친 뒤 version이나 그 직전 version으로 와도 같은 값, R4b는 마치지 않은 날이면 같은 version을 돌려주고 아무것도 바꾸지 않습니다.
+- **400 모양**: 빠진 값은 `date`·`expectedVersion`·`items`·`items[i]`·`items[i].taskId`를 모두, 값의 종류가 틀리면 처음 틀린 곳 하나(`items[1].impactSource` 모양)를 `입력한 내용을 다시 확인해 주세요.`로 답합니다. JSON이 아니면 `errors` 없이 `요청을 처리하지 못했어요. 화면을 새로고침한 뒤 다시 시도해 주세요.` R6의 거꾸로 된 기간은 `from`의 `RANGE_INVALID`, 62일 초과는 `to`의 `RANGE_TOO_LONG`, 읽지 못한 날짜는 `errors` 없는 일반 400입니다.
+- **실제 시간**: R1에는 없고(null), R6는 그날 완료한 할 일에 내 일정이 연결돼 있으면 그 일정의 경과 분입니다.
+- **R1 후보의 오늘 일정**: 오늘 시작하는 내 미완료 일정만 순서를 앞당깁니다.
+- **하루 계획의 고른 일**(`taskIds`·`minutes`): 고른 할 일 가운데 보이고 미완료이고 내게 배정됐거나 개인 스페이스의 것, 쪼개기 잠금과 내 일정이 없는 것만 후보이고, 반복 회차는 그 날짜에만입니다. 마감 범위는 보지 않습니다. `taskIds`의 차례는 보지 않고 플래너 차례(필수 등급, 마감, 중요도, 난이도, 만든 때, id)로 놓으므로, 화면도 첫 순서를 앞에 두어 보내지 않고 "먼저 배치된다"고 말하지 않습니다. 블록 길이는 그 분(보정 없음), 하루 목표는 그날 기존 작업 일정 시간 + 고른 분의 합입니다. 고른 스페이스·프로젝트는 싣지 않습니다. 개수·겹침이 틀리면 400 `FOCUS_SELECTION`, 분이 5~720·5분 단위가 아니면 `PLANNED_MINUTES`(승인 블록의 `plannedMinutes`도 같음), 숫자로 읽지 못하면 일반 문구입니다.
+
+### D5가 확정한 것
+
+- **주간 리뷰의 `commitments`**: BE `WeeklyCommitments`와 `WeeklyReviewResponse`가 정한 뜻이고 mock도 같은 규칙으로 답합니다. `openedDays`는 마친 날 수, `items`와 결과 넷은 마친 날의 미루지 않은 항목, `deferred`는 미룬 항목, `plannedMinutes`·`actualMinutes`는 실제 시간을 아는 항목끼리의 합, `actualUnknown`은 나머지, `misses[]`는 `PARTLY`·`NOT_MET` 항목입니다. 단순화 하나: mock의 실제 시간은 지난날의 완료·일정 기록이 없어 시드 값(`weeklyActualMinutes`)이고, BE는 그날 완료와 연결 일정으로 계산합니다.
+- **R6 응답 모양**: `{from, to, openings: DayOpeningView[]}`은 D1 백엔드와 같습니다. 화면은 아직 R6를 쓰지 않고 mock과 API 함수만 둡니다.
+
+### 확인하지 않았다
+
+- 실제 한글 입력기. 조합 중의 Enter는 `isComposing`인 키 이벤트를 보내 확인했을 뿐입니다.
+- 실제 폰의 손가락 누름(두꺼운 단추의 눌림, 시트 끌기). Chromium의 마우스 클릭으로만 걸었습니다.
+- 핀잇 앱 안의 오늘 화면. 앱이 오늘 화면을 직접 그리므로 웹의 카드와 자동 열기는 앱 안에서 그려지지 않습니다.
+- 첫 일 시작하기에서 시작 전(`NOT_STARTED`·`SUSPENDED`) 일정을 시작하는 길. mock에는 늘 진행 중인 일정이 있어 서버가 두 번째 시작을 거절하므로(토스트로 서버 문구), 진행 중 일정과 일정 없는 할 일의 두 길만 걸었습니다.
+- Firefox와 Safari. Chromium에서만 걸었습니다.
