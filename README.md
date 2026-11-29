@@ -44,7 +44,7 @@ node qa/mind-map/local.mjs
 Playwright(Chromium)로 실제 앱을 PC 1280×860과 폰 390×800에서 걷습니다. 개발 서버(mock 켜짐)를 5198번에 스스로 띄우고, `demo` / `demo1234`로 로그인한 뒤 메뉴와 링크로만 옮겨 다닙니다(새로 읽으면 mock의 로그인과 상태가 처음으로 돌아갑니다). 단계마다 가로 넘침과 기대하지 않은 console error를 보고, 화면을 `qa/mind-map/screenshots/`에 밝은·어두운 테마로 찍습니다(`deviceScaleFactor: 1`, 커밋하지 않습니다). Playwright는 이 저장소의 의존성이 아니므로 전역에 두거나 `npm i --no-save playwright && npx playwright install chromium`으로 설치합니다.
 
 - `QA_ORIGIN=http://127.0.0.1:4173`: 서버를 띄우지 않고 `npm start`로 띄운 앱을 씁니다.
-- `QA_VIEWPORT=desktop|mobile`, `QA_TODAY=1`(홈 카드만), `QA_MENU=1`(메뉴·설정 줄만), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
+- `QA_VIEWPORT=desktop|tablet|mobile`, `QA_TODAY=1`(홈 카드만), `QA_MENU=1`(메뉴·설정 줄만), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
 
 개발자 도구의 `__pinitMock`으로 서버의 경우를 흉내 냅니다.
 
@@ -96,10 +96,12 @@ Playwright(Chromium)로 실제 앱을 PC 1280×860과 폰 390×800에서 걷습�
 node qa/day-opening/local.mjs
 ```
 
-마인드맵 확인과 같은 틀입니다. 개발 서버(mock 켜짐)를 5199번에 스스로 띄우고 PC 1280×860과 폰 390×800에서 장면마다 새 탭으로 `demo` / `demo1234`(빈 날 장면은 `pinit` / `pinit`)로 로그인한 뒤 메뉴와 단추로만 옮겨 다닙니다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고, 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍습니다(`deviceScaleFactor: 1`, 커밋하지 않습니다). mock은 화면 안의 `fetch`를 바꿔 답하므로, 스크립트는 그 `fetch`를 한 겹 감싸 보낸 요청과 응답을 셉니다.
+마인드맵 확인과 같은 틀입니다. 개발 서버(mock 켜짐)를 5199번에 스스로 띄우고 PC 1280×860, 태블릿 768×1024, 폰 390×800 세 폭에서 장면마다 새 탭으로 `demo` / `demo1234`(빈 날 장면은 `pinit` / `pinit`)로 로그인한 뒤 메뉴와 단추로만 옮겨 다닙니다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고, 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍습니다(`deviceScaleFactor: 1`, 커밋하지 않습니다). mock은 화면 안의 `fetch`를 바꿔 답하므로, 스크립트는 그 `fetch`를 한 겹 감싸 보낸 요청과 응답을 셉니다.
 
 - `QA_ORIGIN=http://127.0.0.1:4173`: 서버를 띄우지 않고 `npm start`로 띄운 앱을 씁니다.
-- `QA_VIEWPORT=desktop|mobile`, `QA_SCENE=<장면 이름>`(예: `flow`, `midnight`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
+- `QA_VIEWPORT=desktop|tablet|mobile`, `QA_SCENE=<장면 이름>`(예: `flow`, `midnight`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
+
+세 폭에서 오늘 계획 판의 자리(PC는 오른쪽 칸, 태블릿은 질문 아래, 폰은 접이식 줄), 마무리의 순서(핀 → 색종이 → 끝), 움직임 줄이기에서 핀이 꽂힌 채 나타나고 색종이가 없는 것을 단언합니다. 승인된 시안은 `pinit-docs`의 `docs/projects/day-opening/mockup-responsive.html`입니다.
 
 개발자 도구의 `__pinitMock.dayOpening`으로 서버의 경우를 흉내 냅니다.
 
