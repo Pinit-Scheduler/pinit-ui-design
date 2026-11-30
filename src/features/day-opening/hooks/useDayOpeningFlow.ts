@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getRequestFailureMessage, readFailureMessage } from '@shared/api/errorMessage'
 import { useScheduleCache } from '@contexts/ScheduleCacheContext'
 import { useToast } from '@contexts/ToastContext'
-import { startSchedule } from '@features/schedules/api/schedules'
+import { fetchScheduleDetail, startSchedule } from '@features/schedules/api/schedules'
+import { fetchTaskDetail } from '@features/tasks/api/tasks'
 import { currentAccountScope } from '@shared/hooks/useRevalidatingQuery'
 import { dispatchScheduleChanged } from '@shared/utils/events'
 import { accountStorageKey, readText, STORAGE_KEYS, writeText } from '@shared/utils/safeStorage'
@@ -42,6 +43,7 @@ import {
   goBack as flowGoBack,
   goTo,
   isTaskItem,
+  taskKey,
   minutesOf,
   previousIndex,
   progressOf,
@@ -168,6 +170,32 @@ const catalogOf = (today: DayOpeningToday, draft: Draft): PickCatalogEntry[] => 
     if (!entries.some((entry) => entry.key === item.key)) entries.push(entryOf(item))
   }
   return entries
+}
+
+/**
+ * 마무리 409 `TASK_CHANGED` 뒤: 바뀐 할 일 가운데 R1 후보가 아닌 것(검색으로 더한 할 일)은 다시 읽어도 검색할 때의 version이
+ * 남으므로, 작업 상세의 지금 version을 그 할 일의 기억에 넣는다. 다시 세우는 초안이 이 값을 쓴다.
+ */
+const refreshSearchedVersions = async (today: DayOpeningToday, itemIds: readonly number[]): Promise<void> => {
+  const candidates = new Set(today.candidates.map((candidate) => candidate.taskId))
+  const records = (today.opening?.items ?? []).filter(
+    (record) => itemIds.includes(record.id) && record.taskId !== null && !candidates.has(record.taskId),
+  )
+  if (records.length === 0) return
+  const key = searchedKey(today.date)
+  const remembered = new Map((searchedEntries.get(key) ?? []).map((entry) => [entry.key, entry]))
+  const draft = sessionFrom(today).draft
+  await Promise.all(
+    records.map(async (record) => {
+      const taskId = record.taskId as number
+      const { version } = await fetchTaskDetail(taskId)
+      if (version === undefined) return
+      const entryKey = taskKey(taskId)
+      const known = remembered.get(entryKey) ?? draft.items.find((item) => item.key === entryKey)
+      if (known) remembered.set(entryKey, { ...('preselected' in known ? known : entryOf(known)), taskVersion: version })
+    }),
+  )
+  searchedEntries.set(key, [...remembered.values()])
 }
 
 const itemOf = (draft: Draft, step: Step): DraftItem | undefined =>
@@ -458,6 +486,9 @@ export const useDayOpeningFlow = (dayKey: string) => {
 
   const goNext = useCallback(
     (active: Session, draft: Draft = active.draft, flow: Flow = active.flow) => {
+      // 마무리 거절 문구(띠·줄 아래)는 그 단계에만 둔다. 다음 단계로 가져가지 않는다.
+      setRejection(null)
+      setNotes({})
       enter({ ...active, draft, flow: advance(flow) })
     },
     [enter],
@@ -483,7 +514,17 @@ export const useDayOpeningFlow = (dayKey: string) => {
    */
   const recoverFinish = useCallback(
     (failure: Extract<FinishFailure, { kind: 'schedule' }>) => {
-      refreshToday(dayKey).then(
+      const read = async () => {
+        const today = await refreshToday(dayKey)
+        if (failure.code === 'TASK_CHANGED') {
+          await refreshSearchedVersions(
+            today,
+            failure.items.map((entry) => entry.itemId),
+          ).catch(() => {})
+        }
+        return today
+      }
+      read().then(
         (today) => {
           let keys = new Map<string, string>()
           begin(today, (next) => {
@@ -594,9 +635,10 @@ export const useDayOpeningFlow = (dayKey: string) => {
       )
       const scheduleId = first.scheduleId ?? record?.scheduleId ?? null
       if (scheduleId === null) return first.taskId !== null ? { to: 'task', taskId: first.taskId } : { to: 'today' }
-      const state = record?.scheduleState ?? null
-      if (state === null || STARTABLE.has(state)) {
-        const saved = await startSchedule(scheduleId)
+      // 마무리가 만들거나 옮긴 일정은 version이 바뀌었으니 새로 읽어 그 version과 상태로 시작한다.
+      const detail = await fetchScheduleDetail(scheduleId)
+      if (STARTABLE.has(detail.state)) {
+        const saved = await startSchedule(scheduleId, undefined, detail.version)
         upsertSchedule(saved)
         setActiveSchedule(saved.id)
         dispatchScheduleChanged({ scheduleId: saved.id, reason: 'state-mutated', payload: { state: saved.state } })

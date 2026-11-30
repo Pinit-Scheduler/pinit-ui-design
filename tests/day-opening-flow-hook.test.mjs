@@ -104,6 +104,9 @@ const setup = (overrides = {}, storage = new Map()) => {
   const suggestions = { suggestions: { status: 'loading', requestId: 1 }, request: (...args) => asked.push(args) }
   const started = []
   const cached = []
+  /** 남이 바꾼 할 일의 지금 version(작업 상세), 지금 일정(일정 상세). */
+  const taskVersions = new Map()
+  const scheduleDetails = new Map()
   const { useDayOpeningFlow } = transpile('../src/features/day-opening/hooks/useDayOpeningFlow.ts', {
     react: h.react,
     '@contexts/ToastContext': { useToast: () => toast },
@@ -120,10 +123,14 @@ const setup = (overrides = {}, storage = new Map()) => {
       useScheduleCache: () => ({ upsertSchedule: (schedule) => cached.push(schedule), setActiveSchedule: () => {} }),
     },
     '@features/schedules/api/schedules': {
-      startSchedule: async (id) => {
-        started.push(id)
-        return { id, state: 'IN_PROGRESS', version: 2 }
+      fetchScheduleDetail: async (id) => scheduleDetails.get(id) ?? { id, state: 'NOT_STARTED', version: 1 },
+      startSchedule: async (id, at, expectedVersion) => {
+        started.push([id, expectedVersion])
+        return { id, state: 'IN_PROGRESS', version: (expectedVersion ?? 0) + 1 }
       },
+    },
+    '@features/tasks/api/tasks': {
+      fetchTaskDetail: async (id) => ({ id, version: taskVersions.get(id) }),
     },
     '@shared/utils/events': { dispatchScheduleChanged: () => {} },
     '../model/answers': model('answers'),
@@ -149,7 +156,7 @@ const setup = (overrides = {}, storage = new Map()) => {
     await settle()
     return render()
   }
-  return { render, answer, requests, toasts, storage, asked, started, cached, serve: (next) => (served = next) }
+  return { render, answer, requests, toasts, storage, asked, started, cached, taskVersions, scheduleDetails, serve: (next) => (served = next) }
 }
 
 const chooseFirst = async (flow, render, key) => {
@@ -952,8 +959,10 @@ test('첫_일_시작하기는_첫_항목의_일정을_시작한다', async () =>
   assert.equal(flow.finish.status, 'done')
   assert.equal(flow.cta.label, labels.LABELS.finish.startFirst)
   assert.equal(flow.cta.secondary ?? null, null, '하루 계획으로 넘기지 않는다')
+  // 마무리가 옮기거나 만든 일정은 version이 바뀌었으니 시작 전에 새로 읽은 version을 쓴다.
+  hook.scheduleDetails.set(502, { id: 502, state: 'NOT_STARTED', version: 9 })
   const target = await hook.render().startFirst()
-  assert.deepEqual(plain(hook.started), [502], '첫 항목(할 일 2)이 마무리에서 얻은 일정을 시작한다')
+  assert.deepEqual(plain(hook.started), [[502, 9]], '첫 항목(할 일 2)이 마무리에서 얻은 일정을 새 version으로 시작한다')
   assert.deepEqual(plain(target), { to: 'today' })
   assert.equal(hook.cached.length, 1)
 })
@@ -981,4 +990,55 @@ test('들어갈_칸이_없으면_얼마나로_가거나_내일로_미룬다', as
   assert.deepEqual(plain(body.items.map((entry) => entry.deferred)), [true, false])
   assert.equal(flow.session.draft.items[0].deferred, true)
   assert.deepEqual(plain(flow.step), { kind: 'why', key: 't:2' }, '다음 항목으로')
+})
+
+test('검색으로_더한_할_일이_남에게_바뀌면_새_version으로_다시_마친다', async () => {
+  const searchedRecord = { ...opening.items[0], id: 11, taskId: 7, position: 1, taskTitle: '검색한 일', plannedStart: '2026-11-28T02:00:00Z' }
+  const record = { ...opening, firstTaskId: 1, items: [opening.items[0], searchedRecord] }
+  const hook = setup({ opening: record })
+  hook.render()
+  await settle()
+  let flow = hook.render()
+  const entry = {
+    key: 't:7', kind: 'NEW', taskId: 7, scheduleId: null, taskVersion: 2, scheduleStart: null,
+    title: '검색한 일', importance: 5, deadlineDate: null, defaultMinutes: 30, calibrationFactor: null, preselected: false,
+  }
+  flow.setSession({ ...flow.session, catalog: [...flow.session.catalog, entry] })
+  await flow.reload()
+  await settle()
+  flow = hook.render()
+  assert.equal(flow.session.draft.items[1].taskVersion, 2, '검색할 때의 version')
+  flow = await chooseFirst(flow, hook.render, 't:1')
+  await hook.answer('PUT', '/today', { version: 2 })
+  hook.serve({ ...today, opening: { ...record, version: 2 } })
+  hook.taskVersions.set(7, 6)
+  const conflict = '다른 사람이 할 일을 바꿨어요. 최신 내용을 확인해 주세요.'
+  await hook.answer('POST', '/today/finish', apiError(conflict, 409, { code: 'TASK_CHANGED', message: conflict, latestVersion: 2, items: [{ itemId: 11, reason: 'VERSION_CONFLICT', message: '바뀐 할 일' }] }))
+  await settle()
+  flow = hook.render()
+  assert.deepEqual(plain(finishes(hook.requests)[0].body.taskVersions), [{ taskId: 7, expectedVersion: 2 }])
+  assert.equal(flow.step.kind, 'budget')
+  assert.equal(flow.session.draft.items[1].taskVersion, 6, '후보가 아닌 할 일은 작업 상세의 지금 version')
+  flow.cta.run()
+  flow = await chooseFirst(hook.render(), hook.render, 't:1')
+  await hook.answer('PUT', '/today', { version: 3 })
+  flow = await hook.answer('POST', '/today/finish', { version: 4, streak: { current: 4, todayDone: true } })
+  assert.equal(flow.finish.status, 'done')
+  assert.deepEqual(plain(finishes(hook.requests)[1].body.taskVersions), [{ taskId: 7, expectedVersion: 6 }], '같은 실패를 되풀이하지 않는다')
+})
+
+test('확인_단계를_떠나면_마무리_거절_문구를_지운다', async () => {
+  const hook = setup({ opening: twoTimed() })
+  hook.serve({ ...today, opening: twoTimed({ version: 2 }) })
+  const message = '일정을 만들 수 없는 할 일이 있어요.'
+  let flow = await finishWith(
+    hook,
+    apiError(message, 409, { code: 'NOT_SCHEDULABLE', message, latestVersion: 2, items: [{ itemId: 11, reason: 'TASK_ALREADY_SCHEDULED', message: '이미 일정이 있어요.' }] }),
+  )
+  assert.equal(flow.step.kind, 'budget')
+  assert.equal(flow.rejection, message)
+  flow.cta.run()
+  flow = hook.render()
+  assert.equal(flow.step.kind, 'first')
+  assert.equal(flow.rejection, null, '다음 단계로 문구를 가져가지 않는다')
 })
