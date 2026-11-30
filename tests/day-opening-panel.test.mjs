@@ -38,7 +38,7 @@ const entry = (id, extra = {}) => {
   const { key, kind, taskId, scheduleId, title, importance, deadlineDate, defaultMinutes, calibrationFactor } = item(id, extra)
   return { key, kind, taskId, scheduleId, title, importance, deadlineDate, defaultMinutes, calibrationFactor }
 }
-const input = (draft, extra = {}) => ({ draft, step: null, pending: null, picking: null, deferPreview: null, remainingMinutes: 200, pinned: false, ...extra })
+const input = (draft, extra = {}) => ({ zone: 'Asia/Seoul', draft, step: null, pending: null, picking: null, deferPreview: null, remainingMinutes: 200, pinned: false, ...extra })
 
 test('줄은 미루지 않은 항목이고 첫 순서가 맨 앞이다', () => {
   const draft = { items: [item(1), item(2, { deferred: true }), item(3)], firstKey: 't:3' }
@@ -127,7 +127,7 @@ test('고르기 단계에서는 고르는 차례로 줄이 생기고 저장된 �
   assert.equal(view.rows[0].impact, null)
   assert.equal(view.rows[0].minutes, null)
   const empty = panel.planPanelView(input({ items: [], firstKey: null }, { picking: [] }))
-  assert.deepEqual(empty.rows, [])
+  assert.deepEqual(plain(empty.rows), [])
 })
 
 test('새로 들어간 칸만 채워졌다고 한다', () => {
@@ -340,4 +340,71 @@ test('오늘 가능한가에서 켜 둔 줄은 판에서 빠진다', () => {
   )
   assert.deepEqual(plain(back.rows.map((r) => r.key)), ['t:1', 't:2'], '끈 줄은 다시 판에 들어온다')
   assert.equal(back.deferred.length, 0)
+})
+
+const sched = (id, start, extra = {}) =>
+  item(id, {
+    key: 's:' + id,
+    kind: 'SCHEDULE',
+    taskId: null,
+    scheduleId: id,
+    title: '회의' + id,
+    scheduleStart: start,
+    defaultMinutes: 30,
+    plannedMinutes: null,
+    ...extra,
+  })
+const at = (id, start, extra = {}) => item(id, { plannedStart: start, plannedMinutes: 60, ...extra })
+
+test('판의_줄은_시각_순서이고_시각이_앞에_붙는다', () => {
+  const draft = {
+    items: [
+      at(1, '2026-11-30T14:00:00'),
+      sched(2, '2026-11-30T01:00:00Z'), // Asia/Seoul 10:00
+      at(3, '2026-11-30T11:30:00'),
+    ],
+    firstKey: 't:1',
+  }
+  const view = panel.planPanelView(input(draft))
+  assert.deepEqual(plain(view.rows.map((r) => r.key)), ['s:2', 't:3', 't:1'], '첫 순서보다 시각이 먼저')
+  assert.deepEqual(plain(view.rows.map((r) => r.time)), ['10:00', '11:30', '14:00'])
+  assert.deepEqual(plain(view.rows.map((r) => r.n)), [1, 2, 3])
+  assert.equal(view.rows[0].minutes, 30, '일정 줄의 분은 일정의 분')
+  const html = drawPanel(view)
+  assert.ok(html.includes('10:00 · </span>회의2') || html.includes('10:00</span> · 회의2') || /10:00[^<]*<\/span>[^<]*회의2/.test(html), html)
+  assert.ok(html.includes('30분'))
+  const step = panel.planPanelView(input(draft, { step: { kind: 'done', key: 't:1' } }))
+  assert.equal(step.currentIndex, 2, '지금 줄 위치는 정렬된 차례')
+})
+
+test('시각_없는_항목은_시간_정하기_전_묶음', () => {
+  const draft = { items: [item(1), at(2, '2026-11-30T09:00:00'), item(3, { plannedMinutes: 30 })], firstKey: 't:3' }
+  const view = panel.planPanelView(input(draft))
+  assert.deepEqual(plain(view.rows.map((r) => r.key)), ['t:2', 't:3', 't:1'], '시각 있는 줄 다음에 없는 줄(첫 순서 먼저)')
+  assert.deepEqual(plain(view.rows.map((r) => r.time)), ['09:00', null, null])
+  assert.equal(view.untimedFrom, 1)
+  const html = drawPanel(view)
+  assert.equal(html.match(/시간 정하기 전/g).length, 1)
+  assert.ok(html.indexOf('시간 정하기 전') > html.indexOf('t2') && html.indexOf('시간 정하기 전') < html.indexOf('t3'))
+  const none = panel.planPanelView(input({ items: [at(1, '2026-11-30T09:00:00')], firstKey: null }))
+  assert.equal(none.untimedFrom, null)
+  assert.ok(!drawPanel(none).includes('시간 정하기 전'))
+  assert.equal(view.totalMinutes, 90, '합계는 NEW·MOVE의 분만')
+})
+
+test('일정 줄의 분은 합계와 넘침에 들어가지 않고 합계는 budgetOf와 같다', () => {
+  const draft = { items: [at(1, '2026-11-30T09:00:00', { plannedMinutes: 45 }), sched(2, '2026-11-30T01:00:00Z', { plannedMinutes: 120 })], firstKey: null }
+  const view = panel.planPanelView(input(draft))
+  assert.equal(view.totalMinutes, 45)
+  assert.equal(view.totalMinutes, flow.budgetOf(draft, 200).total)
+})
+
+test('폰_요약에_첫_일_시각', () => {
+  const draft = { items: [at(1, '2026-11-30T14:00:00'), sched(2, '2026-11-30T01:00:00Z')], firstKey: null }
+  const view = panel.planPanelView(input(draft))
+  assert.equal(view.firstTime, '10:00')
+  assert.equal(load('src/features/day-opening/model/labels.ts').panelSummary(2, 90, '10:00'), '2개 · 1시간 30분 · 첫 일 10:00')
+  assert.equal(load('src/features/day-opening/model/labels.ts').panelSummary(3, 240), '3개 · 4시간')
+  assert.ok(drawPanel(view).includes('· 2개 · 1시간 · 첫 일 10:00'))
+  assert.equal(panel.planPanelView(input({ items: [item(1)], firstKey: null })).firstTime, null)
 })

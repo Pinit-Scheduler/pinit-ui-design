@@ -134,7 +134,7 @@ const render = (step, extra = {}) => {
   }
   const page = loadPage(flow)
   const pinned = step.kind === 'finish' && flow.finish.status === 'done'
-  flow.panel = page.model('planPanel').planPanelView({ draft, step, pending: null, picking: null, remainingMinutes: 600, pinned })
+  flow.panel = page.model('planPanel').planPanelView({ zone: 'Asia/Seoul', draft, step, pending: null, picking: null, remainingMinutes: 600, pinned })
   return renderToStaticMarkup(React.createElement(page.Page))
 }
 

@@ -88,6 +88,7 @@ export const LABELS = {
     why: '왜',
     done: '끝',
     unset: '–',
+    untimed: '시간 정하기 전',
   },
   time: {
     kicker: '얼마나 걸리나요?',
@@ -237,7 +238,8 @@ export const stepCount = (n: number, m: number): string => `${n} / ${m}`
 
 export const streakPill = (n: number): string => `${n}일 연속`
 
-export const panelSummary = (count: number, total: number): string => `${count}개 · ${formatMinutes(total)}`
+export const panelSummary = (count: number, total: number, firstTime: string | null = null): string =>
+  `${count}개 · ${formatMinutes(total)}${firstTime ? ` · 첫 일 ${firstTime}` : ''}`
 
 export const sourceLabel = (source: 'AI' | 'HISTORY' | 'TYPED'): string | null =>
   source === 'AI' ? LABELS.options.sourceAi : source === 'HISTORY' ? LABELS.options.sourceHistory : null

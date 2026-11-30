@@ -965,6 +965,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
   const panel = useMemo(
     (): PlanPanelView =>
       planPanelView({
+        zone: session?.today.zoneId ?? 'Asia/Seoul',
         draft: session?.draft ?? EMPTY_DRAFT,
         step,
         pending: pendingAnswer(step, { confirmed, text: panelText, minutes: panelMinutes }),
