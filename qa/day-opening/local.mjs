@@ -738,14 +738,12 @@ const sceneFlow = async (browser, viewport) => {
     assert.equal(await page.locator('.day-opening-panel__row.is-pinned').count(), 3, '고른 수만큼 줄이 꽂힌다')
     const delays = await page.locator('.day-opening-panel__row').evaluateAll((rows) => rows.map((row) => getComputedStyle(row.querySelector('.day-opening-panel__n')).animationDelay))
     assert.deepEqual(delays, ['0.55s', '0.67s', '0.79s'])
-    // 판은 시각 순이다: 시각 있는 줄이 앞에 시각 순으로, 시각 없는 줄은 "시간 정하기 전" 묶음 아래에. 맨 위 줄의 시각이 요약의 "첫 일"이다.
-    // (줄이기로 앞 항목의 시각이 바뀌면 겹친 뒤 항목의 시각이 비는데, 줄이기는 그 항목의 언제를 다시 묻지 않는다.)
+    // 판은 시각 순이다. 줄이기로 앞 항목의 칸이 바뀌어 뒤 항목의 시각이 지워져도 그 언제를 다시 물으므로, 마무리에는 "시간 정하기 전" 묶음이 없고 모든 줄에 시각이 있다.
     const shape = await panelShape(page)
     const timed = shape.filter((entry) => entry.time !== null)
-    assert.ok(timed.length >= 2, `시각 있는 줄 ${timed.length}`)
+    assert.equal(shape.filter((entry) => entry.group).length, 0, '시간 정하기 전 묶음이 없다')
+    assert.equal(timed.length, 3, '모든 줄에 시각이 있다')
     assert.deepEqual(timed.map((entry) => entry.time).sort(), timed.map((entry) => entry.time), '시각 순')
-    assert.equal(shape.filter((entry) => entry.group).length, shape.some((entry) => !entry.group && entry.time === null) ? 1 : 0, '시각 없는 줄이 있을 때만 묶음 머리')
-    assert.equal(shape.findIndex((entry) => entry.group) === -1 || shape.slice(shape.findIndex((entry) => entry.group)).every((entry) => entry.group || entry.time === null), true, '묶음 아래는 시각 없는 줄뿐')
     await assertPanelBorders(page)
     assert.ok((await page.locator('.day-opening-panel__sum').textContent()).includes(`첫 일 ${timed[0].time}`), '요약의 첫 일은 맨 위 줄의 시각')
     assert.equal(await button(page, '하루 계획에 배치하기').count(), 0, '하루 계획으로 넘기는 단추는 없다')

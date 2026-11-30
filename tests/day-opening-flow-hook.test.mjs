@@ -876,6 +876,24 @@ test('칸이_찼다는_409_뒤_그_항목의_언제로_가서_다시_마친다',
   assert.equal(finishes(hook.requests).at(-1).body.expectedVersion, 4)
 })
 
+test('시각이_없는_할_일이_있으면_마치지_않고_그_언제로_간다', async () => {
+  const hook = setup({ opening: twoTimed() })
+  hook.render()
+  await settle()
+  let flow = hook.render()
+  assert.equal(flow.step.kind, 'first')
+  // 마무리 단계까지 왔는데 둘째 항목의 시각이 비어 있는 초안(줄이기로 지워진 경우).
+  const items = flow.session.draft.items.map((item) => (item.key === 't:2' ? { ...item, plannedStart: null } : item))
+  const steps = flow.session.flow.steps
+  flow.setSession({ ...flow.session, draft: { ...flow.session.draft, items }, flow: { ...flow.session.flow, at: steps.length - 1 } })
+  flow = hook.render()
+  await settle()
+  flow = hook.render()
+  assert.deepEqual(plain(flow.step), { kind: 'when', key: 't:2' }, '그 항목의 언제로')
+  assert.equal(finishes(hook.requests).length, 0, '마무리를 보내지 않는다')
+  assert.equal(flow.finish.status, 'idle')
+})
+
 test('일정을_만들_수_없다는_409는_확인_단계의_그_줄에_보인다', async () => {
   const hook = setup({ opening: twoTimed() })
   hook.serve({ ...today, opening: twoTimed({ version: 2 }) })

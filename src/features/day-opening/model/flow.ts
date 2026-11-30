@@ -442,6 +442,26 @@ export const clearOverlapsAfter = (draft: Draft, key: string): Draft => {
   return { ...draft, items }
 }
 
+/**
+ * `clearOverlapsAfter`가 뒤 항목의 시각을 비웠을 때, 그 항목의 "언제"가 이미 지나 있으면(줄이기처럼 앞으로 건너뛴 경우)
+ * 지금 단계 바로 뒤에 다시 끼워 묻는다. 아직 앞에 남은 "언제"는 그대로 만난다.
+ */
+export const askClearedWhens = (flow: Flow, before: Draft, after: Draft): Flow => {
+  const wasTimed = new Set(before.items.filter((item) => item.plannedStart !== null).map((item) => item.key))
+  const inserted: Step[] = []
+  for (const item of activeItems(after)) {
+    if (!isTaskItem(item) || item.plannedStart !== null || !wasTimed.has(item.key)) continue
+    const at = flow.steps.findIndex((step) => step.kind === 'when' && hasKey(step) && step.key === item.key)
+    if (at >= 0 && at <= flow.at) inserted.push({ kind: 'when', key: item.key })
+  }
+  if (inserted.length === 0) return flow
+  return withProgress({ ...flow, steps: insertAfter(flow, inserted) })
+}
+
+/** 마무리 전에 시각이나 분이 빠진 미루지 않은 할 일 항목이 있는가(있으면 마치지 않고 그 단계로 간다). */
+export const hasUntimedTask = (draft: Draft): boolean =>
+  activeItems(draft).some((item) => isTaskItem(item) && (item.plannedStart === null || item.plannedMinutes === null))
+
 const pickedFlow = (draft: Draft, ctx: FlowContext): Flow =>
   afterPick(
     { steps: [{ kind: 'pick' }], at: 0, shownProgress: 0, picked: false, preselectedCount: ctx.preselectedCount },

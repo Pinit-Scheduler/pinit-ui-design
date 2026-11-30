@@ -658,6 +658,37 @@ test('앞_항목_시각을_바꾸면_뒤_항목의_시각이_겹치면_비운다
   assert.deepEqual(plain(flow.clearOverlapsAfter(deferred, 't:1')), plain(deferred), '미룬 항목은 칸을 잡지 않는다')
 })
 
+test('줄여서_뒤_항목_시각이_지워지면_그_항목의_언제를_다시_묻는다', () => {
+  // 첫 항목(10:00~11:00)을 줄여 다시 고르는 길: 뒤 항목(10:30)은 겹쳐 시각이 지워지고, 그 언제는 이미 지나 있다.
+  const draft = draftOf([
+    answered(1, { plannedStart: `${TODAY}T10:00:00` }),
+    answered(2, { plannedStart: `${TODAY}T10:30:00` }),
+    answered(3, { plannedStart: `${TODAY}T13:00:00` }),
+  ])
+  let f = budgetFlow(draft)
+  const shrunk = flow.applyShrink(f, draft, [], 't:1')
+  f = shrunk.flow
+  assert.equal(kinds(f)[f.at], 'done:t:1')
+  f = flow.advance(f)
+  f = flow.advance(f)
+  assert.equal(kinds(f)[f.at], 'when:t:1')
+  const after = flow.clearOverlapsAfter({ ...shrunk.draft, items: shrunk.draft.items.map((i) => (i.key === 't:1' ? { ...i, plannedStart: `${TODAY}T10:00:00` } : i)) }, 't:1')
+  assert.deepEqual(plain(after.items.map((i) => i.plannedStart)), [`${TODAY}T10:00:00`, null, `${TODAY}T13:00:00`])
+  const asked = flow.askClearedWhens(f, shrunk.draft, after)
+  assert.equal(kinds(asked)[asked.at], 'when:t:1')
+  const next = flow.advance(asked)
+  assert.equal(kinds(next)[next.at], 'when:t:2', '지워진 항목의 언제를 바로 다시 묻는다')
+  assert.equal(kinds(flow.advance(next))[flow.advance(next).at], 'budget', '그 뒤에 오늘 가능한가')
+  assert.equal(kinds(asked).filter((k) => k === 'when:t:3').length, 1, '지워지지 않은 항목은 더하지 않는다')
+  // 언제가 아직 앞에 남아 있으면(되돌아가 고친 경우) 끼우지 않는다.
+  const early = flow.afterPick(flow.startFlow(ctx()), draft, ctx())
+  const at = early.steps.findIndex((s) => s.kind === 'when' && s.key === 't:1')
+  const same = flow.askClearedWhens({ ...early, at }, draft, after)
+  assert.deepEqual(kinds(same), kinds(early))
+  assert.equal(flow.hasUntimedTask(after), true)
+  assert.equal(flow.hasUntimedTask(draft), false)
+})
+
 test('이어_하기는_시각이_없는_첫_항목의_언제로_간다', () => {
   const draft = draftOf([answered(1), answeredSched(7), answered(2, { plannedStart: null }), answered(3, { plannedStart: null })])
   const resumed = flow.resumeFlow(draft, ctx())

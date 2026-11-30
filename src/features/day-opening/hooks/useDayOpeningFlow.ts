@@ -30,6 +30,7 @@ import {
   applyDeferrals,
   applyPick,
   applyShrink,
+  askClearedWhens,
   budgetOf,
   budgetRows,
   budgetWith,
@@ -42,6 +43,7 @@ import {
   firstKeyOf,
   goBack as flowGoBack,
   goTo,
+  hasUntimedTask,
   isTaskItem,
   taskKey,
   minutesOf,
@@ -556,6 +558,11 @@ export const useDayOpeningFlow = (dayKey: string) => {
     const active = sessionRef.current
     const saver = saverRef.current
     if (!active || !saver) return
+    // 안전망: 시각이나 분이 빠진 할 일이 있으면 마치지 않고 그 항목의 첫 빈 단계로 간다.
+    if (hasUntimedTask(active.draft)) {
+      enter({ ...active, flow: resumeFlow(active.draft, active.ctx) })
+      return
+    }
     const before = saver.state().failure
     setFinish({ status: 'finishing' })
     await saver.whenIdle()
@@ -594,7 +601,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
       }
       setFinish({ status: 'failed', message: failure.message })
     }
-  }, [dayKey, restartFrom, recoverFinish])
+  }, [dayKey, enter, restartFrom, recoverFinish])
 
   /** 마친 날의 다시 정하기(R4b): 저장된 답을 모두 고른 채 고르기부터. */
   const reopen = useCallback(async () => {
@@ -709,7 +716,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
             // 칸이 바뀌면 뒤 항목 가운데 겹치는 것의 시각을 비운다(그 항목의 "언제"를 다시 묻는다).
             const nextDraft = clearOverlapsAfter({ ...draft, items }, step.key)
             persist(session, nextDraft)
-            goNext(session, nextDraft)
+            goNext(session, nextDraft, askClearedWhens(flow, draft, nextDraft))
             return
           }
           if (step.kind === 'budget' && band.deferred) {
