@@ -135,7 +135,8 @@ export const planPanelView = (input: PlanPanelInput): PlanPanelView => {
       : null
 
   let currentIndex: number | null = null
-  const rows: (PlanRow & { task: boolean })[] = byTime(base, zone).map(({ item, start }, index) => {
+  const ordered = byTime(base, zone)
+  const rows: PlanRow[] = ordered.map(({ item, start }, index) => {
     const mine = pending && pending.key === item.key ? pending : null
     const now = asking === item.key
     if (now) currentIndex = index
@@ -153,16 +154,15 @@ export const planPanelView = (input: PlanPanelInput): PlanPanelView => {
             ? item.plannedMinutes
             : (item.plannedMinutes ?? item.defaultMinutes),
       now,
-      task: isTaskItem(item),
     }
   })
 
   // 합계는 `budgetOf`처럼 NEW·MOVE의 분만 더한다. 일정의 분은 이미 남은 시간에서 빠져 있다.
-  const totalMinutes = rows.reduce((sum, row) => sum + (row.task ? (row.minutes ?? 0) : 0), 0)
+  const totalMinutes = rows.reduce((sum, row, index) => sum + (isTaskItem(ordered[index].item) ? (row.minutes ?? 0) : 0), 0)
   const firstUntimed = rows.findIndex((row) => row.time === null)
   const overMinutes = Math.max(0, totalMinutes - remainingMinutes)
   return {
-    rows: rows.map((row) => ({ ...row, task: undefined })),
+    rows,
     untimedFrom: firstUntimed === -1 ? null : firstUntimed,
     firstTime: rows.length > 0 ? rows[0].time : null,
     deferred: draft.items

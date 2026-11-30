@@ -101,6 +101,8 @@ node qa/day-opening/local.mjs
 - `QA_ORIGIN=http://127.0.0.1:4173`: 서버를 띄우지 않고 `npm start`로 띄운 앱을 씁니다.
 - `QA_VIEWPORT=desktop|tablet|mobile`, `QA_SCENE=<장면 이름>`(예: `flow`, `midnight`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
 
+화면과 mock은 페이지의 시계를 오늘(서울) 09:00로 고정해 함께 씁니다(`when`·`reopen-own-slot` 장면은 18:03). 실제 시각이 저녁이어도 "언제" 보기와 빈 칸이 같고, 보기는 상대적인 사실(시각 순, 5분 단위, 지난 시각 없음, 앞 항목이 잡은 칸과 겹치지 않음)로 단언합니다. 일정 기준 장면은 `pick-two-groups`(오늘 일정·할 일 두 묶음), `when`(보기 넷, 앞 항목 칸 빠짐), `schedule-only`(일정만 고르면 얼마나·언제를 묻지 않음), `slot-taken`(`slotTakenOnce` → 언제로 돌아가 다시 마침), `finale`(핀과 시각이 찍힌 판), `reopen-own-slot`(다시 정하기의 보기에 내 칸), `completion-meeting`(회의 완료 → 완료 확인 시트)입니다. 하루 계획으로 넘기는 단추는 없어졌고 `plan` 장면은 하루 계획 화면의 `?taskIds=&minutes=` 처리만 봅니다.
+
 세 폭에서 오늘 계획 판의 자리(PC는 오른쪽 칸, 태블릿은 질문 아래, 폰은 접이식 줄), 마무리의 순서(핀 → 색종이 → 끝), 움직임 줄이기에서 핀이 꽂힌 채 나타나고 색종이가 없는 것을 단언합니다. 승인된 시안은 `pinit-docs`의 `docs/projects/day-opening/mockup-responsive.html`입니다.
 
 개발자 도구의 `__pinitMock.dayOpening`으로 서버의 경우를 흉내 냅니다.
@@ -114,6 +116,7 @@ node qa/day-opening/local.mjs
 - `failNextSave('lost' | 'server' | null)`: 다음 저장(R2) 한 번을 실패시킵니다. `server`는 반영하지 않고 500, `lost`는 반영한 뒤 503입니다.
 - `remoteSave()`: 다른 화면이 저장한 것처럼 오늘 기록의 version을 올립니다(다음 저장이 409 충돌).
 - `setWithdrawn(on)`: 회원 1의 탈퇴 표시(기본 꺼짐). 켜면 처음 저장과 AI 동의가 409 `MEMBER_WITHDRAWN`입니다.
+- `slotTakenOnce(on?)`: 시각 있는 항목이 있는 다음 마무리(R4) 한 번을 409 `SLOT_TAKEN`으로 답합니다(일정은 하나도 바꾸지 않습니다).
 - `resetToday()`: 오늘 기록을 지웁니다(다음 날을 흉내 낼 때).
 
 mock 회원 1(demo)에게는 어제부터 12일 전까지 날마다 마친 기록이 있습니다(연속 12, 어제의 `UI 리서치 정리`는 결과 없음).
