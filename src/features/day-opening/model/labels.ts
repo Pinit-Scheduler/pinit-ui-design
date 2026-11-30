@@ -263,3 +263,6 @@ export const disclosureFor = (
       '고른 할 일과 일정의 제목·설명·시작·길이, 할 일의 마감·중요도·난이도·예상 시간, 같은 할 일에 지난 하루 열기에서 남긴 이유와 완료 조건(최근 3개)',
   }
 }
+
+/** "언제" 보기 이름. 지금 시작이면 "지금 10:20", 아니면 "14:30". */
+export const whenLabel = (time: string, now: boolean): string => (now ? `지금 ${time}` : time)

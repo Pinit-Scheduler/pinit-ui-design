@@ -85,3 +85,20 @@ export const localDateTimeOf = (at: string | number, zone: string): string => {
   for (const part of zoneFormat(zone).formatToParts(new Date(at))) parts[part.type] = part.value
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`
 }
+
+/** 회원 시간대의 'YYYY-MM-DDTHH:mm:ss'(오프셋 없음)를 epoch ms로. `localDateTimeOf`의 거꾸로다. */
+export const epochOfLocal = (local: string, zone: string): number => {
+  const [datePart, timePart = '00:00:00'] = local.split('T')
+  const [y, m, d] = datePart.split('-').map(Number)
+  const [hh, mm, ss = 0] = timePart.split(':').map(Number)
+  const asUtc = Date.UTC(y, m - 1, d, hh, mm, ss)
+  let guess = asUtc
+  for (let i = 0; i < 2; i += 1) {
+    const shown = localDateTimeOf(guess, zone)
+    const [sd, st] = shown.split('T')
+    const [sy, sm, sdd] = sd.split('-').map(Number)
+    const [sh, smin, ss2] = st.split(':').map(Number)
+    guess += asUtc - Date.UTC(sy, sm - 1, sdd, sh, smin, ss2)
+  }
+  return guess
+}
