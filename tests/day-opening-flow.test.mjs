@@ -370,7 +370,7 @@ const budgetFlow = (draft, extra = {}) => advanceTo(flow.afterPick(flow.startFlo
 
 test('처음에는 아무것도 켜지 않고 이미 미룬 일만 켜진다', () => {
   const draft = draftOf([answered(1), answered(2, { deferred: true }), answered(3)])
-  const rows = flow.budgetRows(draft, flow.deferredIds(draft))
+  const rows = flow.budgetRows(draft, flow.deferredKeys(draft))
   assert.deepEqual(rows.map((r) => r.deferred), [false, true, false])
   assert.deepEqual(rows.map((r) => r.locked), [false, false, false])
   assert.deepEqual(rows.map((r) => r.key), ['t:1', 't:2', 't:3'])
@@ -711,4 +711,28 @@ test('지운_만든_일정_항목은_할_일_항목으로_시각을_지킨다', 
   ])
   assert.equal(draft.firstKey, 't:6', '지운 일정의 첫 순서는 할 일 키로')
   assert.equal(flow.current(flow.resumeFlow(draft, ctx())).kind, 'first', '시각이 있으니 언제를 다시 묻지 않는다')
+})
+
+test('지운_만든_일정의_할_일에_새_오늘_일정이_생기면_일정_항목이다', () => {
+  const answers = { impact: '왜', impactSource: 'TYPED', doneCondition: '끝', doneConditionSource: 'TYPED', plannedMinutes: 45 }
+  const items = [
+    record(5, 0, { ...answers, scheduleId: 50, plannedStart: '2026-11-30T05:00:00Z', scheduleOrigin: 'CREATED', scheduleState: 'GONE' }),
+    record(6, 1, { ...answers, scheduleId: 60, plannedStart: '2026-11-30T06:00:00Z', scheduleOrigin: 'CREATED', scheduleState: 'NOT_STARTED' }),
+  ]
+  const today = todayOf({
+    opening: { id: 1, date: TODAY, startedAt: '2026-11-29T23:00:00Z', finishedAt: '2026-11-29T23:10:00Z', firstTaskId: 5, firstScheduleId: null, version: 3, items },
+    candidates: [
+      // 지운 일정 대신 달력에서 새로 만든 오늘 일정
+      candidate(5, { kind: 'TODAY_SCHEDULE', scheduleId: 55, scheduleStart: '2026-11-30T08:00:00Z' }),
+      candidate(6, { kind: 'TODAY_SCHEDULE', scheduleId: 60, scheduleStart: '2026-11-30T06:00:00Z' }),
+    ],
+  })
+  const catalog = flow.catalogFromToday(today)
+  assert.deepEqual(plain(catalog.map((e) => [e.key, e.kind])), [['s:55', 'SCHEDULE'], ['t:6', 'NEW']], '같은 일정이고 시작 전일 때만 할 일 후보')
+  const draft = flow.draftFromOpening(items, 't:5', catalog, TODAY, ZONE)
+  assert.deepEqual(plain(draft.items.map((i) => [i.key, i.kind, i.scheduleId, i.plannedStart])), [
+    ['s:55', 'SCHEDULE', 55, null],
+    ['t:6', 'NEW', null, '2026-11-30T15:00:00'],
+  ], '목록과 초안의 키가 같다')
+  assert.equal(draft.firstKey, 's:55')
 })

@@ -74,7 +74,14 @@ export type Flow = { steps: Step[]; at: number; shownProgress: number; picked: b
 export type Budget = { total: number; remaining: number; over: number; fits: boolean }
 
 /** 오늘 가능한가 화면이 그리는 것. `budget`은 켠 줄을 뺀 값이고 `changed`는 켠 줄이 지금 미룬 일과 다른지다. */
-export type BudgetView = { budget: Budget; rows: BudgetRow[]; list: boolean; changed: boolean }
+export type BudgetView = {
+  budget: Budget
+  rows: BudgetRow[]
+  list: boolean
+  changed: boolean
+  /** 줄 아래에 그대로 보일 서버 문구(마무리 409 `NOT_SCHEDULABLE`의 항목별 `message`), 키마다. */
+  notes?: Readonly<Record<string, string>>
+}
 
 /** 고르기 목록의 한 칸. R1의 할 일 후보와 일정 후보를 한 목록으로 만든 것이다. */
 export type PickCatalogEntry = Pick<
@@ -174,6 +181,13 @@ export const previousIndex = (flow: Flow, draft: Draft): number | null => {
     return index
   }
   return null
+}
+
+/** 그 자리의 단계로 간다(앞이든 뒤든). 막대와 "N / M"은 그 자리 값이다. 자리가 없으면 그대로. */
+export const goTo = (flow: Flow, index: number): Flow => {
+  if (index < 0 || index >= flow.steps.length) return flow
+  const next = { ...flow, at: index }
+  return { ...next, shownProgress: rawProgress(next) }
 }
 
 /** 한 단계 돌아간다. 돌아갈 곳이 없으면 그대로. 막대와 "N / M"은 그 자리 값으로 줄어든다. */
@@ -284,10 +298,19 @@ const insertAfter = (flow: Flow, steps: Step[]): Step[] => [
 ]
 
 /** 오늘 가능한가의 한 줄. `minutes`는 고른 분, `deferred`는 켜졌는지, `locked`는 마지막 한 줄이라 켤 수 없는지. */
-export type BudgetRow = { key: string; kind: DraftItemKind; title: string; minutes: number; deferred: boolean; locked: boolean }
+export type BudgetRow = {
+  key: string
+  kind: DraftItemKind
+  title: string
+  minutes: number
+  /** 일정 줄의 시작(Instant). 할 일 줄은 null. */
+  scheduleStart: string | null
+  deferred: boolean
+  locked: boolean
+}
 
 /** 지금 미룬 항목의 키(초안 차례). */
-export const deferredIds = (draft: Draft): string[] => draft.items.filter((item) => item.deferred).map((item) => item.key)
+export const deferredKeys = (draft: Draft): string[] => draft.items.filter((item) => item.deferred).map((item) => item.key)
 
 /** 초안 차례의 줄. 켜지지 않은 줄이 이 줄 하나뿐이면 `locked`. */
 export const budgetRows = (draft: Draft, deferKeys: readonly string[]): BudgetRow[] => {
@@ -298,6 +321,7 @@ export const budgetRows = (draft: Draft, deferKeys: readonly string[]): BudgetRo
     kind: item.kind,
     title: item.title,
     minutes: minutesOf(item),
+    scheduleStart: isTaskItem(item) ? null : item.scheduleStart,
     deferred: on.has(item.key),
     locked: !on.has(item.key) && off.length === 1,
   }))
@@ -316,7 +340,7 @@ export const toggleDefer = (draft: Draft, deferKeys: readonly string[], key: str
 
 /** 켠 줄이 지금 미룬 항목과 다른가(집합 비교). */
 export const deferChanged = (draft: Draft, deferKeys: readonly string[]): boolean => {
-  const now = deferredIds(draft)
+  const now = deferredKeys(draft)
   const next = new Set(deferKeys)
   return now.length !== next.size || now.some((key) => !next.has(key))
 }
@@ -329,7 +353,7 @@ export const budgetWith = (draft: Draft, deferKeys: readonly string[], remaining
 
 /** 목록은 넘치거나 오늘 미룬 일이 있을 때 보인다. */
 export const showBudgetList = (draft: Draft, remaining: number): boolean =>
-  !budgetOf(draft, remaining).fits || deferredIds(draft).length > 0
+  !budgetOf(draft, remaining).fits || deferredKeys(draft).length > 0
 
 /** 다시 넣은 항목의 빈 답 단계. 할 일은 분·시각도 본다. */
 const missingSteps = (item: DraftItem): Step[] => {
@@ -465,10 +489,17 @@ const startOrder = (start: string | null): number => {
  * 다시 정하는 것이라 할 일 후보(`NEW`·`MOVE`)로 둔다. 기록의 그 항목과 같은 키가 된다.
  */
 export const catalogFromToday = (today: DayOpeningToday): PickCatalogEntry[] => {
-  const madeByOpening = new Map<number, ScheduleOrigin>()
+  // 할 일 → 하루 열기가 만들거나 옮긴, 아직 시작 전인 그 일정. 같은 일정일 때만 할 일 후보로 바꾼다
+  // (지운 일정 뒤 달력에서 새로 만든 오늘 일정은 일정 후보다).
+  const madeByOpening = new Map<number, { origin: ScheduleOrigin; scheduleId: number }>()
   for (const item of today.opening?.items ?? []) {
-    if (item.taskId !== null && item.scheduleOrigin !== null && reschedulable(item)) {
-      madeByOpening.set(item.taskId, item.scheduleOrigin)
+    if (
+      item.taskId !== null &&
+      item.scheduleId !== null &&
+      (item.scheduleOrigin === 'CREATED' || item.scheduleOrigin === 'MOVED') &&
+      item.scheduleState === 'NOT_STARTED'
+    ) {
+      madeByOpening.set(item.taskId, { origin: item.scheduleOrigin, scheduleId: item.scheduleId })
     }
   }
   const schedules: PickCatalogEntry[] = []
@@ -484,7 +515,8 @@ export const catalogFromToday = (today: DayOpeningToday): PickCatalogEntry[] => 
       taskId: candidate.taskId,
       taskVersion: candidate.taskVersion,
     }
-    const origin = madeByOpening.get(candidate.taskId)
+    const made = madeByOpening.get(candidate.taskId)
+    const origin = made && (candidate.scheduleId === null || made.scheduleId === candidate.scheduleId) ? made.origin : undefined
     if (candidate.kind === 'TODAY_SCHEDULE' && candidate.scheduleId !== null && origin === undefined) {
       schedules.push({
         ...base,
@@ -564,10 +596,11 @@ export const draftFromOpening = (
     let next: DraftItem | null = null
     if (item.taskId !== null && (item.scheduleId === null || reschedulable(item))) {
       const key = taskKey(item.taskId)
-      const asSchedule =
-        item.scheduleId === null
-          ? catalog.find((entry) => entry.kind === 'SCHEDULE' && entry.taskId === item.taskId && entry.scheduleId !== null)
-          : undefined
+      // 그 할 일이 목록에서 다른 일정의 일정 후보면(옛 모양 항목, 지운 일정 뒤 새로 만든 오늘 일정) 그 일정 항목이다.
+      const asSchedule = catalog.find(
+        (entry) =>
+          entry.kind === 'SCHEDULE' && entry.taskId === item.taskId && entry.scheduleId !== null && entry.scheduleId !== item.scheduleId,
+      )
       if (asSchedule) {
         next = {
           ...blankFrom(asSchedule),
