@@ -11,7 +11,7 @@ type PlanPanelProps = {
   /** 폰(640px 미만)에서만 쓰는 펼침. 넓은 화면에서는 늘 펼쳐 있다. */
   open: boolean
   onToggle: () => void
-  /** 값이 새로 들어간 칸의 키(`taskId:field`). 잠깐 밝게 보인다. */
+  /** 값이 새로 들어간 칸의 키(`<항목 키>:field`). 잠깐 밝게 보인다. */
   filled: readonly string[]
   finale: FinalePhase
   reduced: boolean
@@ -51,7 +51,7 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: Pl
   const dropping = finale === 'pin' || finale === 'burst'
   // 다시 연 날·움직임 줄이기·마무리가 끝난 뒤는 꽂힌 채다(눌림·튕김 없음).
   const pressing = view.pinned && !reduced && dropping
-  const isFilled = (row: PlanRow, field: 'impact' | 'doneCondition' | 'minutes') => filled.includes(`${row.taskId}:${field}`)
+  const isFilled = (row: PlanRow, field: 'impact' | 'doneCondition' | 'minutes') => filled.includes(`${row.key}:${field}`)
   const rootClass = `day-opening-panel${open ? ' is-open' : ''}${view.pinned ? ' is-final' : ''}${pressing ? ' is-pinned' : ''}`
   return (
     <section className={rootClass} aria-label={LABELS.panel.title}>
@@ -70,7 +70,7 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: Pl
           <ol className="day-opening-panel__rows">
             {view.rows.map((row, index) => (
               <li
-                key={row.taskId}
+                key={row.key}
                 className={`day-opening-panel__row${row.now ? ' is-now' : ''}${view.pinned ? ' is-pinned' : ''}`}
                 aria-current={row.now ? 'step' : undefined}
                 style={view.pinned ? { ['--day-opening-n-delay' as string]: `${numberDelayMs(index)}ms` } : undefined}
@@ -97,7 +97,7 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: Pl
             <h3>{LABELS.finish.deferredHeader}</h3>
             <ul>
               {view.deferred.map((item) => (
-                <li key={item.taskId}>{item.title}</li>
+                <li key={item.key}>{item.title}</li>
               ))}
             </ul>
           </div>

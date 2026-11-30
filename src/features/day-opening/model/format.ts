@@ -102,3 +102,6 @@ export const epochOfLocal = (local: string, zone: string): number => {
   }
   return guess
 }
+
+/** 시각(Instant 또는 회원 시간대 LocalDateTime)의 회원 시간대 'HH:mm'. */
+export const clockOf = (at: string, zone: string): string => localDateTimeOf(at, zone).slice(11, 16)

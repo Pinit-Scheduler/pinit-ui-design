@@ -2,10 +2,10 @@
 
 type ItemLike = {
   id: number
-  taskId: number
+  taskId: number | null
   position: number
   taskTitle: string
-  taskState: string
+  taskState: string | null
   doneCondition: string | null
   plannedMinutes: number | null
   deferred: boolean
@@ -45,8 +45,9 @@ export const cardState = (today: TodayLike): CardState => {
   const streak = today.streak.current
   if (!today.opening) return { kind: 'start', streak }
   if (!today.opening.finishedAt) return { kind: 'resume', streak }
+  // 할 일 없는 일정 항목(`taskId` null)은 아직 카드에 보이지 않는다(완료 확인이 할 일 기준이라서).
   const rows = [...today.opening.items]
-    .filter((item) => !item.deferred)
+    .filter((item): item is ItemLike & { taskId: number; taskState: string } => !item.deferred && item.taskId !== null && item.taskState !== null)
     .sort((a, b) => a.position - b.position)
     .map((item): CommitmentRow => ({
       itemId: item.id,

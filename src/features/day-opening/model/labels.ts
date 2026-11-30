@@ -51,6 +51,9 @@ export const LABELS = {
     searchPlaceholder: '할 일 이름으로 찾기',
     searchEmpty: '찾는 할 일이 없어요.',
     empty: '오늘 고를 할 일이 없어요. 다른 할 일을 찾아 더해 보세요.',
+    schedulesHeader: '오늘 일정',
+    tasksHeader: '할 일',
+    moveTag: '어제 일정 이어서',
   },
   consent: {
     accept: '동의하고 계속',
@@ -90,6 +93,13 @@ export const LABELS = {
     kicker: '얼마나 걸리나요?',
     title: '오늘 이 일에 몇 분 쓸까요?',
   },
+  when: {
+    kicker: '언제 하나요?',
+    title: '언제 할까요?',
+    empty: '오늘은 들어갈 칸이 없어요',
+    shrink: '얼마나를 줄이기',
+    defer: '내일로 미루기',
+  },
   budget: {
     kicker: '오늘 가능한가요?',
     fitsTitle: '오늘 시간 안에 들어와요',
@@ -103,6 +113,7 @@ export const LABELS = {
     deferTitle: '내일로 옮겼어요',
     keepTitle: '좋아요, 도전해 봐요',
     keepBody: '시간이 모자라면 하루 계획의 "오늘 남은 일정 다시 짜기"로 조정할 수 있어요.',
+    calendarStays: '달력에는 그대로 있어요',
   },
   first: {
     kicker: '마지막 문제',
@@ -114,7 +125,6 @@ export const LABELS = {
     donePrefix: '끝: ',
     deferredHeader: '내일로 미룬 일',
     startFirst: '첫 일 시작하기',
-    toPlan: '하루 계획에 배치하기',
     reopen: '다시 정하기',
     startFirstFailed: '첫 일을 시작하지 못했어요.',
   },
@@ -201,6 +211,9 @@ export const deferOverBand = (total: number, over: number): string =>
   `할 일은 그대로 남고 오늘 목록에서만 빠져요. 이제 ${formatMinutes(total)}, 아직 ${formatMinutes(over)}이 넘쳐요. 하루 계획의 "오늘 남은 일정 다시 짜기"로 조정할 수 있어요.`
 
 export const timeBand = (minutes: number): string => `${formatMinutes(minutes)}으로 잡았어요`
+
+/** "언제"를 확인한 띠. `label`은 보기 이름(`whenLabel`). */
+export const whenBand = (label: string): string => `${label}에 시작해요`
 
 export const calibrationLine = (factor: number): string =>
   factor < 1

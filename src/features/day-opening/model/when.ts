@@ -32,8 +32,8 @@ const merge = (intervals: Interval[]): Interval[] => {
  * `remaining`은 합친 칸의 합을 5분 단위로 내린 분이다.
  */
 export const freeOf = (
-  today: DayOpeningToday,
-  opening: DayOpeningView | null,
+  today: Pick<DayOpeningToday, 'freeIntervals'>,
+  opening: Pick<DayOpeningView, 'items'> | null,
   now: number,
 ): { free: Interval[]; remaining: number } => {
   const parts: Interval[] = today.freeIntervals.map((i) => ({ start: Date.parse(i.start), end: Date.parse(i.end) }))
@@ -113,4 +113,28 @@ export const formatWhen = (start: string, nowLocal?: string): string => {
     isNow = diff >= 0 && diff < STEP
   }
   return whenLabel(clock(start), isNow)
+}
+
+/**
+ * 저장된 시작(회원 시간대 LocalDateTime)에 `minutes`가 그대로 들어가는가: 지나지 않았고, 빈 칸 하나 안이고,
+ * 앞 항목의 칸과 겹치지 않는다. 보인 값을 그대로 받으므로 5분 단위는 보지 않는다.
+ */
+export const startFits = ({ free, taken, minutes, now, zone, start }: Omit<WhenInput, 'max'> & { start: string }): boolean => {
+  const from = epochOfLocal(start, zone)
+  const to = from + minutes * MINUTE
+  if (!(from >= now) || minutes <= 0) return false
+  if (taken.some((t) => from < t.end && t.start < to)) return false
+  return merge(free).some((interval) => interval.start <= from && to <= interval.end)
+}
+
+/**
+ * 오늘 가능한가의 남은 시간. 서버의 `remainingMinutes`에, 다시 정하기로 연 날 되돌려 넣는 내가 만든 칸(`freeOf`)만큼을 더한다.
+ */
+export const remainingOf = (
+  today: Pick<DayOpeningToday, 'freeIntervals' | 'remainingMinutes'> & { opening: Pick<DayOpeningView, 'items'> | null },
+  now: number,
+): number => {
+  const withOwn = freeOf(today, today.opening, now).remaining
+  const without = freeOf(today, null, now).remaining
+  return today.remainingMinutes + Math.max(0, withOwn - without)
 }

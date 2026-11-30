@@ -108,3 +108,21 @@ test('보기_이름은_지금_시작이면_지금이_붙는다', () => {
   assert.equal(when.formatWhen('2026-11-30T14:30:00', '2026-11-30T10:17:30'), '14:30')
   assert.equal(when.formatWhen('2026-11-30T14:30:00'), '14:30')
 })
+
+test('저장된_시각은_지나지_않고_빈_칸_안이고_앞_칸과_겹치지_않을_때만_들어간다', () => {
+  const base = { free: [range('10:00', '12:00')], taken: [range('11:00', '11:30')], minutes: 30, now: NOW, zone: ZONE }
+  assert.equal(when.startFits({ ...base, start: local('10:20') }), true)
+  assert.equal(when.startFits({ ...base, start: local('10:13') }), true, '5분 단위가 아니어도 보인 값 그대로 받는다')
+  assert.equal(when.startFits({ ...base, start: local('10:00') }), false, '지난 시각')
+  assert.equal(when.startFits({ ...base, start: local('10:45') }), false, '앞 칸과 겹친다')
+  assert.equal(when.startFits({ ...base, start: local('11:40') }), false, '빈 칸을 넘는다')
+})
+
+test('다시_정하기의_남은_시간은_내가_만든_칸을_더한다', () => {
+  const free = [{ start: iso('10:00'), end: iso('11:00') }]
+  const made = { scheduleOrigin: 'CREATED', scheduleState: 'NOT_STARTED', plannedStart: iso('14:00'), plannedMinutes: 45 }
+  const today = (opening) => ({ freeIntervals: free, remainingMinutes: 50, opening })
+  assert.equal(when.remainingOf(today(null), NOW), 50, '기록이 없으면 서버 값 그대로')
+  assert.equal(when.remainingOf(today({ items: [made] }), NOW), 95)
+  assert.equal(when.remainingOf(today({ items: [{ ...made, scheduleState: 'IN_PROGRESS' }] }), NOW), 50)
+})
