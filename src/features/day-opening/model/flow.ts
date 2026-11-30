@@ -443,6 +443,16 @@ export const resumeFlow = (draft: Draft, ctx: FlowContext): Flow => {
 /** 끝낸 날의 다시 정하기: 고르기부터. */
 export const reopenFlow = (draft: Draft, ctx: FlowContext): Flow => ({ ...pickedFlow(draft, ctx), at: 0, shownProgress: 0 })
 
+/**
+ * 다시 정하는 칸인가: 하루 열기가 만들거나 옮긴(`CREATED`·`MOVED`) 일정이고, 아직 시작하지 않았거나(`NOT_STARTED`)
+ * 지워져(`GONE`) 서버가 다시 만들 수 있다. 시작·일시정지·완료한 일정은 서버가 옮기지 않으므로 일정 항목으로 둔다.
+ */
+const reschedulable = (item: { scheduleOrigin: ScheduleOrigin | null; scheduleState: ScheduleState | null }): boolean =>
+  (item.scheduleOrigin === 'CREATED' || item.scheduleOrigin === 'MOVED') &&
+  item.scheduleState !== 'IN_PROGRESS' &&
+  item.scheduleState !== 'SUSPENDED' &&
+  item.scheduleState !== 'COMPLETED'
+
 const startOrder = (start: string | null): number => {
   const ms = start === null ? Number.NaN : Date.parse(start)
   return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms
@@ -451,13 +461,13 @@ const startOrder = (start: string | null): number => {
 /**
  * R1의 두 후보 묶음을 고르기 목록 하나로. 일정(할 일이 붙은 오늘 일정 `TODAY_SCHEDULE`과 할 일 없는 일정)을 시작 순서로
  * 먼저 두고, 그다음 할 일(`NEW`·`MOVE`)을 서버 순서로 둔다.
- * 다시 정하기로 연 날, 하루 열기가 만들거나 옮긴(`CREATED`·`MOVED`) 일정은 R1에서 오늘 일정으로 오지만 그 칸은 다시 정하는 것이라
- * 할 일 후보(`NEW`·`MOVE`)로 둔다. 기록의 그 항목과 같은 키가 된다.
+ * 다시 정하기로 연 날, 하루 열기가 만들거나 옮긴(`CREATED`·`MOVED`) 시작 전 일정은 R1에서 오늘 일정으로 오지만 그 칸은
+ * 다시 정하는 것이라 할 일 후보(`NEW`·`MOVE`)로 둔다. 기록의 그 항목과 같은 키가 된다.
  */
 export const catalogFromToday = (today: DayOpeningToday): PickCatalogEntry[] => {
   const madeByOpening = new Map<number, ScheduleOrigin>()
   for (const item of today.opening?.items ?? []) {
-    if (item.taskId !== null && (item.scheduleOrigin === 'CREATED' || item.scheduleOrigin === 'MOVED')) {
+    if (item.taskId !== null && item.scheduleOrigin !== null && reschedulable(item)) {
       madeByOpening.set(item.taskId, item.scheduleOrigin)
     }
   }
@@ -523,8 +533,8 @@ const todayStart = (instant: string | null, today: string, zone: string): string
 
 /**
  * 저장된 기록 항목을 `position` 차례의 초안으로. 후보에 있는 것은 후보의 값을 쓴다.
- * - 일정이 붙은 항목은 일정 항목이다. 다만 하루 열기가 만들거나 옮긴(`CREATED`·`MOVED`) 것은 다시 정하는 할 일 항목이고,
- *   시각·분은 서버가 준 값 그대로다.
+ * - 일정이 붙은 항목은 일정 항목이다. 다만 하루 열기가 만들거나 옮긴(`CREATED`·`MOVED`) 일정이 시작 전이거나 지워졌으면
+ *   다시 정하는 할 일 항목이고, 시각·분은 서버가 준 값 그대로다. 시작·일시정지·완료한 것은 일정 항목이다.
  * - 옛 모양 항목(할 일만 있고 일정 없음)의 할 일이 R1에서 오늘 일정이면 그 일정의 일정 항목으로 바꾼다.
  *   그 밖이면 할 일 항목이고, 없는 분·시각은 이어 하기가 묻는다.
  * - 할 일 항목의 시각은 회원 시간대로 바꾸고, 오늘이 아니면 비워 "언제"를 다시 묻는다.
@@ -551,9 +561,8 @@ export const draftFromOpening = (
       scheduleState: item.scheduleState,
       deferred: item.deferred,
     }
-    const madeByOpening = item.scheduleOrigin === 'CREATED' || item.scheduleOrigin === 'MOVED'
     let next: DraftItem | null = null
-    if (item.taskId !== null && (item.scheduleId === null || madeByOpening)) {
+    if (item.taskId !== null && (item.scheduleId === null || reschedulable(item))) {
       const key = taskKey(item.taskId)
       const asSchedule =
         item.scheduleId === null

@@ -664,3 +664,51 @@ test('이어_하기는_시각이_없는_첫_항목의_언제로_간다', () => {
   assert.equal(kinds(resumed)[resumed.at], 'when:t:2')
   assert.deepEqual(plain(flow.current(resumed)), { kind: 'when', key: 't:2' })
 })
+
+test('시작한_만든_일정_항목은_일정_항목으로_다시_연다', () => {
+  const answers = { impact: '왜', impactSource: 'TYPED', doneCondition: '끝', doneConditionSource: 'TYPED', plannedMinutes: 60 }
+  const items = [
+    record(5, 0, { ...answers, scheduleId: 50, plannedStart: '2026-11-30T00:00:00Z', scheduleOrigin: 'CREATED', scheduleState: 'IN_PROGRESS' }),
+    record(6, 1, { ...answers, scheduleId: 60, plannedStart: '2026-11-30T01:00:00Z', scheduleOrigin: 'MOVED', scheduleState: 'SUSPENDED' }),
+    record(7, 2, { ...answers, scheduleId: 70, plannedStart: '2026-11-30T02:00:00Z', scheduleOrigin: 'CREATED', scheduleState: 'COMPLETED' }),
+    record(8, 3, { ...answers, scheduleId: 80, plannedStart: '2026-11-30T05:00:00Z', scheduleOrigin: 'CREATED', scheduleState: 'NOT_STARTED' }),
+  ]
+  const today = todayOf({
+    opening: { id: 1, date: TODAY, startedAt: '2026-11-29T23:00:00Z', finishedAt: '2026-11-29T23:10:00Z', firstTaskId: 5, firstScheduleId: null, version: 3, items },
+    candidates: [
+      candidate(5, { kind: 'TODAY_SCHEDULE', scheduleId: 50, scheduleStart: '2026-11-30T00:00:00Z' }),
+      candidate(6, { kind: 'TODAY_SCHEDULE', scheduleId: 60, scheduleStart: '2026-11-30T01:00:00Z' }),
+      candidate(8, { kind: 'TODAY_SCHEDULE', scheduleId: 80, scheduleStart: '2026-11-30T05:00:00Z' }),
+    ],
+  })
+  const catalog = flow.catalogFromToday(today)
+  assert.deepEqual(plain(catalog.map((e) => e.key)), ['s:50', 's:60', 't:8'], '시작한 일정은 일정 후보, 시작 전 만든 일정은 할 일 후보')
+  const draft = flow.draftFromOpening(items, 't:5', catalog, TODAY, ZONE)
+  assert.deepEqual(plain(draft.items.map((i) => [i.key, i.kind, i.taskId, i.scheduleId, i.plannedStart, i.origin, i.scheduleState])), [
+    ['s:50', 'SCHEDULE', 5, 50, null, 'CREATED', 'IN_PROGRESS'],
+    ['s:60', 'SCHEDULE', 6, 60, null, 'MOVED', 'SUSPENDED'],
+    ['s:70', 'SCHEDULE', 7, 70, null, 'CREATED', 'COMPLETED'],
+    ['t:8', 'NEW', 8, null, '2026-11-30T14:00:00', 'CREATED', 'NOT_STARTED'],
+  ])
+  assert.equal(draft.items[0].scheduleStart, '2026-11-30T00:00:00Z')
+  assert.equal(draft.firstKey, 's:50', '첫 순서도 일정 키를 따라간다')
+  const reopened = kinds(flow.reopenFlow(draft, ctx()))
+  assert.deepEqual(reopened.filter((k) => k.startsWith('time') || k.startsWith('when')), ['time:t:8', 'when:t:8'], '시작한 일정에는 얼마나·언제가 없다')
+})
+
+test('지운_만든_일정_항목은_할_일_항목으로_시각을_지킨다', () => {
+  const answers = { impact: '왜', impactSource: 'TYPED', doneCondition: '끝', doneConditionSource: 'TYPED', plannedMinutes: 45 }
+  const items = [
+    record(5, 0, { ...answers, scheduleId: 50, plannedStart: '2026-11-30T05:00:00Z', scheduleOrigin: 'CREATED', scheduleState: 'GONE' }),
+    record(6, 1, { ...answers, scheduleId: 60, plannedStart: '2026-11-30T06:00:00Z', scheduleOrigin: 'MOVED', scheduleState: 'GONE' }),
+  ]
+  const today = todayOf({ opening: { id: 1, date: TODAY, startedAt: '2026-11-29T23:00:00Z', finishedAt: null, firstTaskId: null, firstScheduleId: 60, version: 4, items }, candidates: [candidate(5), candidate(6)] })
+  const catalog = flow.catalogFromToday(today)
+  const draft = flow.draftFromOpening(items, flow.firstKeyOf(today.opening), catalog, TODAY, ZONE)
+  assert.deepEqual(plain(draft.items.map((i) => [i.key, i.kind, i.scheduleId, i.plannedStart, i.plannedMinutes, i.origin])), [
+    ['t:5', 'NEW', null, '2026-11-30T14:00:00', 45, 'CREATED'],
+    ['t:6', 'MOVE', null, '2026-11-30T15:00:00', 45, 'MOVED'],
+  ])
+  assert.equal(draft.firstKey, 't:6', '지운 일정의 첫 순서는 할 일 키로')
+  assert.equal(flow.current(flow.resumeFlow(draft, ctx())).kind, 'first', '시각이 있으니 언제를 다시 묻지 않는다')
+})
