@@ -3,7 +3,8 @@
  * 앱 셸의 CompletionCheckHost가 그린다. 한 번에 하나: 새 요청이 앞 요청을 대신한다.
  */
 
-export type CompletionCheckRequest = { taskId: number; via: 'COMPLETION' | 'TODAY_SHARE' }
+/** 할 일 완료는 `scheduleId`가 null, 일정 완료는 `scheduleId`를 싣는다(할 일 없는 일정이면 `taskId`가 null). */
+export type CompletionCheckRequest = { taskId: number | null; scheduleId: number | null; via: 'COMPLETION' | 'TODAY_SHARE' }
 
 let current: CompletionCheckRequest | null = null
 const listeners = new Set<() => void>()

@@ -150,6 +150,7 @@ export const LABELS = {
     notMet: '못 했어요',
     trashed: '삭제된 할 일',
     notAssigned: '내 담당이 아님',
+    goneSchedule: '지운 일정',
     failed: '하루 열기를 불러오지 못했어요.',
     retry: '다시 시도',
   },
