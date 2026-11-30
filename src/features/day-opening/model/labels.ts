@@ -6,7 +6,7 @@ import { formatFactor, formatMinutes } from './format'
  */
 
 /** 화면이 아는 AI 안내 버전. 서버 버전이 다르면 안내를 보이지 않는다. */
-export const DAY_OPENING_DISCLOSURE_VERSION = '1'
+export const DAY_OPENING_DISCLOSURE_VERSION = '2'
 export const CONFETTI_MS = 2400
 export const CONFETTI_PIECES = 110
 export const TIME_CHIPS = [30, 45, 60, 90, 120, 150] as const
@@ -258,8 +258,8 @@ export const disclosureFor = (
   if (version !== DAY_OPENING_DISCLOSURE_VERSION) return null
   return {
     title: '선택지를 AI가 제안해도 될까요?',
-    lead: `‘왜’와 ‘어디까지’의 선택지를 만들려고 고른 할 일의 아래 내용을 외부 AI 제공자(${provider})에게 보내요. 처음 한 번만 물어봐요.`,
+    lead: `‘왜’와 ‘어디까지’의 선택지를 만들려고 고른 할 일과 일정의 아래 내용을 외부 AI 제공자(${provider})에게 보내요. 처음 한 번만 물어봐요.`,
     sends:
-      '고른 할 일의 제목·설명·마감·중요도·난이도·예상 시간, 같은 할 일에 지난 하루 열기에서 남긴 이유와 완료 조건(최근 3개)',
+      '고른 할 일과 일정의 제목·설명·시작·길이, 할 일의 마감·중요도·난이도·예상 시간, 같은 할 일에 지난 하루 열기에서 남긴 이유와 완료 조건(최근 3개)',
   }
 }

@@ -7,8 +7,15 @@ import type { AnswerSource } from '../api/dayOpeningApi'
 
 export type { AnswerSource }
 
+/** 항목의 종류. 일정만 있는 항목은 `SCHEDULE`이다. */
+export type DraftItemKind = 'NEW' | 'MOVE' | 'TODAY_SCHEDULE' | 'SCHEDULE'
+
 export type DraftItem = {
-  taskId: number
+  /** 할 일 `t:<taskId>`, 일정 `s:<scheduleId>`(할 일이 붙은 오늘 일정도 일정 키). */
+  key: string
+  kind: DraftItemKind
+  taskId: number | null
+  scheduleId: number | null
   title: string
   importance: number | null
   deadlineDate: string | null
@@ -19,10 +26,11 @@ export type DraftItem = {
   doneCondition: string | null
   doneConditionSource: AnswerSource | null
   plannedMinutes: number | null
+  plannedStart: string | null
   deferred: boolean
 }
 
-export type Draft = { items: DraftItem[]; firstTaskId: number | null }
+export type Draft = { items: DraftItem[]; firstKey: string | null }
 
 export type Step =
   | { kind: 'intro' }
