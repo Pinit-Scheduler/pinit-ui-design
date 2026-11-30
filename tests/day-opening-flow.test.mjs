@@ -689,6 +689,21 @@ test('줄여서_뒤_항목_시각이_지워지면_그_항목의_언제를_다시
   assert.equal(flow.hasUntimedTask(draft), false)
 })
 
+test('되돌아가_다시_겹쳐도_언제를_두_번_묻지_않는다', () => {
+  const draft = draftOf([
+    answered(1, { plannedStart: `${TODAY}T10:00:00` }),
+    answered(2, { plannedStart: `${TODAY}T10:30:00` }),
+  ])
+  const cleared = flow.clearOverlapsAfter(draft, 't:1')
+  const f = budgetFlow(draft)
+  const first = flow.askClearedWhens(f, draft, cleared)
+  assert.equal(kinds(first).filter((k) => k === 'when:t:2').length, 2, '처음 지워지면 하나를 끼운다')
+  // 끼운 t:2의 언제에 답하고(그 칸에 다시 시각이 들어옴) 앞의 t:1 언제로 되돌아가 다시 겹치게 고친다.
+  const back = flow.goTo(first, kinds(first).indexOf('when:t:1'))
+  const again = flow.askClearedWhens(back, { ...draft, items: draft.items.map((i) => (i.key === 't:2' ? { ...i, plannedStart: `${TODAY}T10:30:00` } : i)) }, cleared)
+  assert.equal(kinds(again).filter((k) => k === 'when:t:2').length, 2, '이미 앞에 있는 언제는 더하지 않는다')
+})
+
 test('이어_하기는_시각이_없는_첫_항목의_언제로_간다', () => {
   const draft = draftOf([answered(1), answeredSched(7), answered(2, { plannedStart: null }), answered(3, { plannedStart: null })])
   const resumed = flow.resumeFlow(draft, ctx())

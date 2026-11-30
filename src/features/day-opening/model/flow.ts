@@ -451,8 +451,9 @@ export const askClearedWhens = (flow: Flow, before: Draft, after: Draft): Flow =
   const inserted: Step[] = []
   for (const item of activeItems(after)) {
     if (!isTaskItem(item) || item.plannedStart !== null || !wasTimed.has(item.key)) continue
-    const at = flow.steps.findIndex((step) => step.kind === 'when' && hasKey(step) && step.key === item.key)
-    if (at >= 0 && at <= flow.at) inserted.push({ kind: 'when', key: item.key })
+    const whens = flow.steps.flatMap((step, index) => (step.kind === 'when' && hasKey(step) && step.key === item.key ? [index] : []))
+    // 이미 지나 있고(첫 언제가 지금 이전) 앞에 다시 물을 언제가 없을 때만 끼운다(되돌아가 다시 겹쳐도 두 번 묻지 않는다).
+    if (whens.length > 0 && whens[0] <= flow.at && !whens.some((index) => index > flow.at)) inserted.push({ kind: 'when', key: item.key })
   }
   if (inserted.length === 0) return flow
   return withProgress({ ...flow, steps: insertAfter(flow, inserted) })
