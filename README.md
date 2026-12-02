@@ -2,7 +2,7 @@
 
 [pinit-fe](https://github.com/Pinit-Scheduler/pinit-fe)와 같은 화면에서 UI를 검토하고 바꿔 보는 비공개 저장소입니다. 화면 코드는 pinit-fe 소스를 그대로 가져온 것이며, 데이터는 브라우저 안의 예시(mock) API로만 동작합니다.
 
-- 기준 FE: `Pinit-Scheduler/pinit-fe` `master` `e161fefb` (2026-12-02, PR #75 병합)
+- 기준 FE: `Pinit-Scheduler/pinit-fe` `claude/day-opening-server-rules-a2` `feae8e49` (2026-12-02, 병합 전)
 
 ## 실행
 
@@ -34,6 +34,7 @@ npm test
 `npm test`는 FE의 테스트 전부(`tests/*.test.mjs`)를 돌린다. `tests/`와 `qa/`도 FE와 같은 파일이고, D4에서 그대로 옮긴다.
 
 - `tests/fixtures/mind-map-text-cases.json`은 BE의 글 정리 표(`pinit-monolith` `modules/task/src/test/resources/mind-map/text-normalization-cases.json`)의 사본입니다. 화면과 서버가 같은 표로 글을 정리하는지 봅니다. 표가 바뀌면 BE에서 다시 가져옵니다.
+- `tests/fixtures/day-opening/plan-examples.json`은 BE 계약 예시(`pinit-monolith` `docs/day-opening/contract/plan-examples.json`, `5436224d`)의 사본입니다. mock 규칙 사본이 서버와 같은 값을 내는지 봅니다. BE 예시가 바뀌면 다시 가져옵니다.
 
 ## 마인드맵 화면 확인
 
@@ -107,23 +108,25 @@ node qa/day-opening/local.mjs
 
 개발자 도구의 `__pinitMock.dayOpening`으로 서버의 경우를 흉내 냅니다.
 
-- `setNow(ms | null)`: 이 mock과 남은 시간 계산의 지금(예: 다음 날 00:05로 옮겨 날짜 바뀜을 봅니다). `null`이면 실제 시각.
+- `setNow(ms | null)`: mock과 남은 시간 계산의 지금(예: 다음 날 00:05로 옮겨 날짜 바뀜을 봅니다). `null`이면 실제 시각.
 - `setSuggestionSource('AI' | 'HISTORY' | 'NONE' | null)`: R3의 출처를 정합니다. `null`이면 규칙대로(동의·한도·지난 답).
 - `setSuggestionDelay(ms)`: R3를 늦게 답합니다(기본 900). 9000이면 화면이 8초에 끊고 제안 없음으로 봅니다.
 - `setAvailable(on)`: AI 스위치(기본 켜짐).
 - `setConsented(on)`: 회원 1의 AI 동의(기본 없음).
-- `setRemainingMinutes(n | null)`: R1의 남은 시간. `null`이면 시간창·생활 시간·일정으로 계산합니다.
+- `setRemainingMinutes(n | null)`: 계산 맥락의 시간창을 `[지금, 지금 + n분)`로, 막힌 구간을 비운 것으로 둡니다. "언제" 보기도 이 창 안에서만 나옵니다. `null`이면 시간창·생활 시간·일정으로 계산합니다.
 - `failNextSave('lost' | 'server' | null)`: 다음 저장(R2) 한 번을 실패시킵니다. `server`는 반영하지 않고 500, `lost`는 반영한 뒤 503입니다.
-- `remoteSave()`: 다른 화면이 저장한 것처럼 오늘 기록의 version을 올립니다(다음 저장이 409 충돌).
+- `remoteSave()`: 다른 화면이 저장한 것처럼 오늘 기록의 version을 올립니다(다음 계산·저장이 409).
 - `setWithdrawn(on)`: 회원 1의 탈퇴 표시(기본 꺼짐). 켜면 처음 저장과 AI 동의가 409 `MEMBER_WITHDRAWN`입니다.
-- `slotTakenOnce(on?)`: 시각 있는 항목이 있는 다음 마무리(R4) 한 번을 409 `SLOT_TAKEN`으로 답합니다(일정은 하나도 바꾸지 않습니다).
+- `slotTakenOnce()`: 다음 마무리 한 번을 409 `SLOT_TAKEN`으로 답합니다(칸은 채우지 않습니다).
 - `resetToday()`: 오늘 기록을 지웁니다(다음 날을 흉내 낼 때).
 
 mock 회원 1(demo)에게는 어제부터 12일 전까지 날마다 마친 기록이 있습니다(연속 12, 어제의 `UI 리서치 정리`는 결과 없음).
 
+A2부터 계산·검색·`plan`·`card` 따위는 `src/mocks/dayOpeningPlan.ts`의 규칙 사본이 서버처럼 답합니다. 마무리 기록의 답이 비면 mock도 409 `ANSWER_MISSING`입니다.
+
 ### D1 백엔드와 맞춘 것
 
-pinit-monolith의 하루 열기(`interfaces/dayopening`, `application/dayopening`)와 하루 계획(`PlanControllerV2`, `DayPlanningService`, `PlanRequestPolicy`)을 기준으로 mock을 맞췄습니다. 문구는 `DayOpeningErrorMessages`, `PlanningErrorMessages`, `RequestErrorMessages`의 것을 그대로 씁니다.
+pinit-monolith의 하루 열기(`interfaces/dayopening`, `application/dayopening`)와 하루 계획(`PlanControllerV2`, `DayPlanningService`, `PlanRequestPolicy`)을 기준으로 mock을 맞췄습니다. 문구는 `DayOpeningErrorMessages`, `PlanningErrorMessages`, `RequestErrorMessages`의 것을 그대로 씁니다. A2의 규칙 사본은 BE A1의 `DayOpeningPlanner`(계산·보기·판)와 `DayOpeningPlanReader`(읽기)를 따르고, 모든 항목을 미룬 마무리는 `DayOpeningErrorMessages.ALL_DEFERRED`, 답이 빈 마무리 기록은 `ANSWER_MISSING`(409)의 문구를 그대로 씁니다.
 
 - **검사 차례**: 저장(R2)은 요청 날짜(`DAY_CHANGED`, `latestVersion`은 오늘 행의 version 또는 0) → 처음 저장이면 탈퇴(`MEMBER_WITHDRAWN`) → 마친 날(`DAY_FINISHED`, 읽은 version이 맞아도) → version(`VERSION_CONFLICT`) → 항목 규칙. 결과 입력(R5)은 모양 → `OUTCOME_NONE` → 없는 항목 404(전체 `ErrorResponse`). AI 동의는 안내 버전 → 탈퇴.
 - **화면이 409를 다루는 법**: `VERSION_CONFLICT`·`DAY_FINISHED`는 서버 문구를 한 번 알리고 최신 기록으로 다시 세웁니다(저절로 다시 보내지 않습니다). `DAY_CHANGED`는 새 날로 다시 시작합니다. `MEMBER_WITHDRAWN`은 계획대로 잃은 저장(서버 문구와 다시 시도)으로 둡니다.
