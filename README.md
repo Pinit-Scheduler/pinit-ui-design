@@ -2,7 +2,7 @@
 
 [pinit-fe](https://github.com/Pinit-Scheduler/pinit-fe)와 같은 화면에서 UI를 검토하고 바꿔 보는 비공개 저장소입니다. 화면 코드는 pinit-fe 소스를 그대로 가져온 것이며, 데이터는 브라우저 안의 예시(mock) API로만 동작합니다.
 
-- 기준 FE: `Pinit-Scheduler/pinit-fe` `claude/day-opening-server-rules-a2` `feae8e49` (2026-12-02, 병합 전)
+- 기준 FE: `Pinit-Scheduler/pinit-fe` `claude/day-opening-server-rules-a2` `037b0761` (2026-12-03, 병합 전)
 
 ## 실행
 
@@ -100,9 +100,9 @@ node qa/day-opening/local.mjs
 마인드맵 확인과 같은 틀입니다. 개발 서버(mock 켜짐)를 5199번에 스스로 띄우고 PC 1280×860, 태블릿 768×1024, 폰 390×800 세 폭에서 장면마다 새 탭으로 `demo` / `demo1234`(빈 날 장면은 `pinit` / `pinit`)로 로그인한 뒤 메뉴와 단추로만 옮겨 다닙니다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고, 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍습니다(`deviceScaleFactor: 1`, 커밋하지 않습니다). mock은 화면 안의 `fetch`를 바꿔 답하므로, 스크립트는 그 `fetch`를 한 겹 감싸 보낸 요청과 응답을 셉니다.
 
 - `QA_ORIGIN=http://127.0.0.1:4173`: 서버를 띄우지 않고 `npm start`로 띄운 앱을 씁니다.
-- `QA_VIEWPORT=desktop|tablet|mobile`, `QA_SCENE=<장면 이름>`(예: `flow`, `midnight`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
+- `QA_VIEWPORT=desktop|tablet|mobile`, `QA_SCENE=<장면 이름>`(예: `flow`, `midnight`, 주지 않으면 모든 장면을 차례로 돕니다. 첫 실패에서 멈춥니다), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`(실패한 단계의 화면).
 
-화면과 mock은 페이지의 시계를 오늘(서울) 09:00로 고정해 함께 씁니다(`when`·`reopen-own-slot` 장면은 18:03). 실제 시각이 저녁이어도 "언제" 보기와 빈 칸이 같고, 보기는 상대적인 사실(시각 순, 5분 단위, 지난 시각 없음, 앞 항목이 잡은 칸과 겹치지 않음)로 단언합니다. 일정 기준 장면은 `pick-two-groups`(오늘 일정·할 일 두 묶음), `when`(보기 넷, 앞 항목 칸 빠짐), `schedule-only`(일정만 고르면 얼마나·언제를 묻지 않음), `slot-taken`(`slotTakenOnce` → 언제로 돌아가 다시 마침), `finale`(핀과 시각이 찍힌 판), `reopen-own-slot`(다시 정하기의 보기에 내 칸), `completion-meeting`(회의 완료 → 완료 확인 시트)입니다. 하루 계획으로 넘기는 단추는 없어졌고 `plan` 장면은 하루 계획 화면의 `?taskIds=&minutes=` 처리만 봅니다.
+화면과 mock은 페이지의 시계를 오늘(서울) 09:00로 고정해 함께 씁니다(`when`·`reopen-own-slot` 장면은 18:03). 실제 시각이 저녁이어도 "언제" 보기와 빈 칸이 같고, 보기는 상대적인 사실(시각 순, 5분 단위, 지난 시각 없음, 앞 항목이 잡은 칸과 겹치지 않음)로 단언합니다. 일정 기준 장면은 `pick-two-groups`(오늘 일정·할 일 두 묶음), `when`(보기 넷, 앞 항목 칸 빠짐), `schedule-only`(일정만 고르면 얼마나·언제를 묻지 않음), `slot-taken`(`slotTakenOnce` → 언제로 돌아가 다시 마침), `finale`(핀과 시각이 찍힌 판), `reopen-own-slot`(다시 정하기의 보기에 내 칸), `completion-meeting`(회의 완료 → 완료 확인 시트)입니다. 하루 계획으로 넘기는 단추는 없어졌습니다. 하루 계획 화면의 옛 `?taskIds=&minutes=` 처리를 보던 `plan` 장면은 그 처리가 FE에서 없어져 지웠습니다.
 
 세 폭에서 오늘 계획 판의 자리(PC는 오른쪽 칸, 태블릿은 질문 아래, 폰은 접이식 줄), 마무리의 순서(핀 → 색종이 → 끝), 움직임 줄이기에서 핀이 꽂힌 채 나타나고 색종이가 없는 것을 단언합니다. 승인된 시안은 `pinit-docs`의 `docs/projects/day-opening/mockup-responsive.html`입니다.
 
