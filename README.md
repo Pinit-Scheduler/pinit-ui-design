@@ -2,7 +2,7 @@
 
 [pinit-fe](https://github.com/Pinit-Scheduler/pinit-fe)와 같은 화면에서 UI를 검토하고 바꿔 보는 비공개 저장소입니다. 화면 코드는 pinit-fe 소스를 그대로 가져온 것이며, 데이터는 브라우저 안의 예시(mock) API로만 동작합니다.
 
-- 기준 FE: `Pinit-Scheduler/pinit-fe` `master` `e2498db7` (2026-12-03, PR #76 병합)
+- 기준 FE: `Pinit-Scheduler/pinit-fe` 브랜치 `claude/split-report` `28df8fe` (2026-12-26, `master` `945cd5fc` 위. 쪼개기 보고서 화면으로 아직 병합 전이다. 병합되면 그 커밋으로 바꾼다)
 
 ## 실행
 
