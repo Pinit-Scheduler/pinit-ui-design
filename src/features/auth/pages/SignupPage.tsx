@@ -19,6 +19,8 @@ import { EmailCodeInput, EmailCodeRequestField } from '../components/EmailCodeFi
 import { standaloneFocusProps, useAuthPageScroll } from '../hooks/useAuthPageLayout'
 import useEmailCode from '../hooks/useEmailCode'
 import { useToast } from '@contexts/ToastContext'
+import TermsNotice from '@features/legal/components/TermsNotice'
+import { TERMS_VERSION } from '@features/legal/termsVersion'
 import AuthMessage from '../components/AuthMessage'
 import './LoginPage.css'
 
@@ -124,6 +126,7 @@ const SignupPage = () => {
         nickname: values.nickname.trim(),
         email: normalizeEmail(values.email),
         code: values.code,
+        termsVersion: TERMS_VERSION,
       })
       addToast('회원가입을 마쳤어요. 로그인해 주세요.', 'success')
       navigate('/login', { replace: true })
@@ -153,17 +156,11 @@ const SignupPage = () => {
   const fieldError = (field: SignupField) => <AuthMessage id={errorId(field)} message={errors[field]} />
 
   return (
-    <div className="login">
-      <div className="login__glow login__glow--primary" />
-      <div className="login__glow login__glow--accent" />
-
+    <div className="workspace-theme login">
       <div className="login__card">
         <div className="login__brand">
-          <img src="/icons/icon.svg" alt="Pinit 로고" className="login__logo" />
-          <div className="login__brand-text">
-            <span className="login__brand-name">Pinit</span>
-            <span className="login__badge">Sign up</span>
-          </div>
+          <img src="/icons/icon.svg" alt="" className="login__logo" />
+          Pinit
         </div>
 
         <p className="login__eyebrow">회원가입</p>
@@ -267,7 +264,9 @@ const SignupPage = () => {
 
           <AuthMessage as="p" className="signup__form-error" role="alert" message={errors.form} />
 
-          <div className="login__actions signup__actions">
+          <TermsNotice />
+
+          <div className="login__actions">
             <button
               type="submit"
               className="login__btn login__btn--primary"

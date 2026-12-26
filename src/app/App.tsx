@@ -72,6 +72,7 @@ import { SettingsPage } from '@features/settings'
 import { TrashPage } from '@features/trash'
 import { RoutinesPage } from '@features/routines'
 import { RecurrencesPage } from '@features/recurrence'
+import LegalPage from '@features/legal/pages/LegalPage'
 import { OAuthConsentPage } from '@features/oauth'
 import { OnboardingGuidePage } from '@features/onboarding'
 import { isNativeShell, postToNative } from '@shared/native/nativeShell'
@@ -201,6 +202,8 @@ const AppRoutes = () => (
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/login/callback/:provider" element={<SocialCallbackPage />} />
+      <Route path="/terms" element={<LegalPage path="/terms" />} />
+      <Route path="/privacy" element={<LegalPage path="/privacy" />} />
       <Route element={<AuthGuard />}>
         <Route path="/spaces/join/:token" element={<InvitationPage />} />
         <Route path="/oauth/consent" element={<OAuthConsentPage />} />
